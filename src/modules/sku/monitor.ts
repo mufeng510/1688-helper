@@ -19,6 +19,7 @@ import { validateScan } from './completeness';
 import { normalizeSkuModel, parseSkuModelFromScript, type NormalizedSku } from './skuModel';
 import { getSettings } from '@/common/settings';
 import { effectiveSkuNotify, filterNotifiableChanges } from './notifyRules';
+import { summarizeChanges } from './summary';
 
 const log = logger('sku.monitor');
 export const MAX_CONSECUTIVE_FAILURES = 3;
@@ -27,26 +28,6 @@ const INJECT_FILE = 'pages/inject/sku-collector.js';
 
 const changeDedupeKey = (c: SkuChange): string =>
   [c.productId, c.skuKey, c.type, JSON.stringify(c.before?.stock ?? c.before?.price ?? c.before?.name ?? ''), JSON.stringify(c.after?.stock ?? c.after?.price ?? c.after?.name ?? '')].join('|');
-
-const summarizeChanges = (changes: SkuChange[]): string => {
-  const count = (t: SkuChange['type'][]) => changes.filter((c) => t.includes(c.type)).length;
-  const lines: string[] = [];
-  const added = count(['SKU_ADDED']);
-  if (added) lines.push(`新增 ${added} 个 SKU`);
-  const removed = count(['SKU_REMOVED']);
-  if (removed) lines.push(`删除 ${removed} 个 SKU`);
-  const spec = count(['SPEC_CHANGED']);
-  if (spec) lines.push(`规格变化 ${spec} 个`);
-  const out = changes.filter((c) => c.type === 'STOCK_OUT');
-  for (const c of out.slice(0, 8)) lines.push(`库存归零：${c.skuName}，${c.before?.stock} → 0`);
-  const restored = changes.filter((c) => c.type === 'STOCK_RESTORED');
-  for (const c of restored.slice(0, 8)) lines.push(`恢复有货：${c.skuName}，0 → ${c.after?.stock}`);
-  const low = changes.filter((c) => c.type === 'STOCK_LOW');
-  for (const c of low.slice(0, 8)) lines.push(`库存偏低：${c.skuName}，${c.before?.stock} → ${c.after?.stock}`);
-  const price = changes.filter((c) => c.type === 'PRICE_CHANGED');
-  if (price.length) lines.push(`价格变化 ${price.length} 个（仅记录）`);
-  return lines.join('\n');
-};
 
 export const scanSkuProduct = async (productId: string): Promise<ScanOutcome> => {
   const product = await skuProductsGet(productId);

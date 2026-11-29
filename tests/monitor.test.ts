@@ -177,6 +177,41 @@ describe('SKU 扫描失败处理', () => {
     expect(specNotif?.body).toContain('规格变化');
   });
 
+  it('SKU 变化通知正文逐条列出具体 SKU 名称与前后值', async () => {
+    await seedProduct({ baselineEstablished: false });
+    // 基准：仅 1 个 SKU（黑）
+    mockedTab.mockResolvedValueOnce({
+      ok: true,
+      value: {
+        ok: true,
+        offerId: '991485897552',
+        title: '监控测试商品',
+        scriptText:
+          `window.contextPath = {"skuModel":{"skuProps":[{"fid":1,"prop":"颜色","value":[{"name":"黑"}]}],"skuInfoMap":{"黑":{"specId":"101","skuId":1001,"specAttrs":"颜色=黑","canBookCount":"50","price":"9.9"}}}};`,
+      },
+    } as never);
+    await scanSkuProduct('prd_mon_1');
+
+    // 第二次：黑规格变化（同 skuId）+ 新增白 SKU
+    mockedTab.mockResolvedValueOnce({
+      ok: true,
+      value: {
+        ok: true,
+        offerId: '991485897552',
+        title: '监控测试商品',
+        scriptText:
+          `window.contextPath = {"skuModel":{"skuProps":[{"fid":1,"prop":"颜色","value":[{"name":"黑"},{"name":"白"}]}],"skuInfoMap":{"黑":{"specId":"101","skuId":1001,"specAttrs":"颜色=神秘黑","canBookCount":"50","price":"9.9"},"白":{"specId":"102","skuId":1002,"specAttrs":"颜色=白","canBookCount":"30","price":"10.9"}}}};`,
+      },
+    } as never);
+    await scanSkuProduct('prd_mon_1');
+
+    const notif = (await (await getDB()).getAll('notificationLog')).find((n) => n.type === 'sku.changed');
+    expect(notif).toBeDefined();
+    // 采集器把 specAttrs 串作为 skuName（既有行为），明细仍逐条列出名称与前后值
+    expect(notif?.body).toContain('规格变化：颜色=神秘黑，颜色=黑 → 颜色=神秘黑');
+    expect(notif?.body).toContain('新增 SKU：颜色=白（规格：颜色=白，价格：¥10.9，库存：30）');
+  });
+
   it('普通库存增减不记录、不通知，但售罄/补货仍生效', async () => {
     await seedProduct({ baselineEstablished: false });
     okTab(50);

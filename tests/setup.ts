@@ -48,6 +48,10 @@ const chromeStub = {
     query: vi.fn(async () => []),
     onUpdated: { addListener: vi.fn(), removeListener: vi.fn() },
   },
+  windows: {
+    getAll: vi.fn(async () => [{ id: 1, type: 'normal' }] as chrome.windows.Window[]),
+    onCreated: { addListener: vi.fn(), removeListener: vi.fn() },
+  },
   scripting: {
     executeScript: vi.fn(async () => [{ result: undefined }]),
   },

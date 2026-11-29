@@ -1,6 +1,6 @@
 // 揽收超时订单发现源。simulation：返回虚构订单；live：后台标签打开买家工作台 →「待收货」下拉 →「揽收超时」，读取列表。
 import { logger } from '@/common/log';
-import { injectIntoTab, waitForComplete } from '@/background/tab-runner';
+import { createBackgroundTab, injectIntoTab, waitForComplete } from '@/background/tab-runner';
 import { sendNotification } from '@/common/notify';
 import { mapCollectedOrders, type RawCollectedOrder } from './discovery';
 
@@ -71,7 +71,7 @@ export class LiveOrderSource implements OrderSource {
     // 1) 建后台标签（不关闭；Phase B 结束后再决定是否保留）
     let tab: chrome.tabs.Tab | undefined;
     try {
-      tab = await chrome.tabs.create({ url: BUYER_WORKLIST_URL, active: false });
+      tab = await createBackgroundTab(BUYER_WORKLIST_URL);
     } catch (err) {
       await log.error('真实理赔扫描：后台标签创建失败', String(err));
       return [];

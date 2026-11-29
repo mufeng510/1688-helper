@@ -4,6 +4,68 @@ import { logger } from '@/common/log';
 
 const log = logger('tab-runner');
 
+/** 浏览器刚启动时 alarm 可能早于任何窗口就绪。MV3 的 SW 没有「当前窗口」，
+ *  chrome.tabs.create() 在此时会抛 "No current window"（回退到最后活动窗口，但启动时还没有）。
+ *  先等一个可用窗口并显式传 windowId，避免把启动竞态误记为采集失败。 */
+const WINDOW_WAIT_MS = 15_000;
+const CREATE_RETRIES = 2;
+
+const usableWindowId = async (): Promise<number | undefined> => {
+  try {
+    const wins = await chrome.windows.getAll();
+    return (wins.find((w) => w.type === 'normal') ?? wins[0])?.id;
+  } catch {
+    return undefined;
+  }
+};
+
+/** 等待任意浏览器窗口出现；已有窗口则立即返回。超时返回 undefined（调用方仍会尝试创建一次） */
+const waitForWindow = async (): Promise<number | undefined> => {
+  const existing = await usableWindowId();
+  if (existing !== undefined) return existing;
+  return new Promise((resolve) => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let listener: () => void;
+    const finish = (id: number | undefined) => {
+      if (timer !== undefined) clearTimeout(timer);
+      chrome.windows.onCreated.removeListener(listener);
+      resolve(id);
+    };
+    listener = () => {
+      void usableWindowId().then((id) => {
+        if (id !== undefined) finish(id);
+      });
+    };
+    timer = setTimeout(() => finish(undefined), WINDOW_WAIT_MS);
+    chrome.windows.onCreated.addListener(listener);
+  });
+};
+
+/** SW 内创建后台标签的统一入口：等待窗口 + 显式 windowId + 有限重试。
+ *  所有由 SW 主动发起的后台标签（SKU/理赔）都应走这里，避免启动期 "No current window"。 */
+export const createBackgroundTab = async (url: string): Promise<chrome.tabs.Tab> => {
+  const windowId = await waitForWindow();
+  return createTab(url, windowId);
+};
+
+/** 显式指定 windowId；窗口刚出现时仍可能有短暂竞态（窗口被关闭/会话恢复），有限重试 */
+const createTab = async (url: string, windowId: number | undefined): Promise<chrome.tabs.Tab> => {
+  let lastErr: unknown;
+  for (let attempt = 0; attempt <= CREATE_RETRIES; attempt++) {
+    try {
+      return await chrome.tabs.create({
+        url,
+        active: false,
+        ...(windowId === undefined ? {} : { windowId }),
+      });
+    } catch (err) {
+      lastErr = err;
+      if (attempt < CREATE_RETRIES) await new Promise((r) => setTimeout(r, 400 * (attempt + 1)));
+    }
+  }
+  throw lastErr;
+};
+
 export interface TabRunRequest {
   url: string;
   /** 注入脚本路径（相对扩展根目录，如 pages/inject/sku-collector.js） */
@@ -122,9 +184,10 @@ export const runInBackgroundTab = async <T>(req: TabRunRequest): Promise<TabRunR
   const timeoutMs = req.timeoutMs ?? 45_000;
   let tab: chrome.tabs.Tab | undefined;
   try {
-    tab = await chrome.tabs.create({ url: req.url, active: false });
+    tab = await createBackgroundTab(req.url);
   } catch (err) {
-    await log.error('后台标签创建失败', String(err));
+    // 带上原始错误（如 "No current window"）与 URL，便于从管理页日志定位启动期竞态
+    await log.error('后台标签创建失败', { url: req.url, error: String(err) });
     return { ok: false, error: { kind: 'create_failed' } };
   }
   const tabId = tab.id!;
