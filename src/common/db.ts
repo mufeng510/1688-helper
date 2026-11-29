@@ -3,10 +3,11 @@ import { openDB, type IDBPDatabase } from 'idb';
 import type {
   SkuProduct, SkuSnapshot, SkuChange, ClaimOrder, ClaimBatch,
   Task, LogEntry, NotificationLog,
+  GiftBatch, GiftItem, ImageSearchResult, CollectProgress,
 } from './types';
 
 export const DB_NAME = 'h1688helper';
-export const DB_VERSION = 1;
+export const DB_VERSION = 2;
 
 export interface MetaEntry {
   key: string;
@@ -39,6 +40,11 @@ const upgrade = (db: IDBPDatabase) => {
   mk('logs', 'id', [['ts', 'ts'], ['level', 'level'], ['module', 'module']]);
   mk('notificationLog', 'id', [['ts', 'ts'], ['dedupeKey', 'dedupeKey']]);
   mk('notifiedChanges', 'key');
+  // v2：商品智能搜集（全部为新增 store，不触碰任何 v1 数据）
+  mk('giftBatches', 'id', [['taskId', 'taskId'], ['startedAt', 'startedAt']]);
+  mk('giftItems', 'id', [['batchId', 'batchId'], ['offerId', 'offerId']]);
+  mk('imageSearch', 'key');
+  mk('collectProgress', 'taskId');
 };
 
 let dbPromise: Promise<IDBPDatabase> | null = null;
@@ -211,10 +217,83 @@ export const notifiedChangeMark = async (key: string): Promise<void> => {
   await db.put('notifiedChanges', { key, ts: Date.now() });
 };
 
+// ---------- 商品智能搜集 ----------
+export const giftBatchPut = async (b: GiftBatch): Promise<void> => {
+  const db = await getDB();
+  await db.put('giftBatches', b);
+};
+export const giftBatchGet = async (id: string): Promise<GiftBatch | undefined> => {
+  const db = await getDB();
+  return db.get('giftBatches', id) as Promise<GiftBatch | undefined>;
+};
+export const giftBatchesList = async (region?: string, limit = 50): Promise<GiftBatch[]> => {
+  const db = await getDB();
+  const all = (await db.getAll('giftBatches')) as GiftBatch[];
+  return all
+    .filter((b) => !region || b.region === region)
+    .sort((a, b) => b.startedAt - a.startedAt)
+    .slice(0, limit);
+};
+export const giftItemPutMany = async (items: GiftItem[]): Promise<void> => {
+  if (items.length === 0) return;
+  const db = await getDB();
+  const tx = db.transaction('giftItems', 'readwrite');
+  for (const item of items) await tx.objectStore('giftItems').put(item);
+  await tx.done;
+};
+export const giftItemsList = async (batchId: string): Promise<GiftItem[]> => {
+  const db = await getDB();
+  return (await db.getAllFromIndex('giftItems', 'batchId', batchId)) as GiftItem[];
+};
+export const giftItemDelete = async (id: string): Promise<void> => {
+  const db = await getDB();
+  await db.delete('giftItems', id);
+};
+/** 删除整批：同一事务内删除批次、全部商品快照与检查点，避免残留关联记录 */
+export const giftBatchDelete = async (batchId: string, taskId?: string): Promise<void> => {
+  const db = await getDB();
+  const stores = taskId ? ['giftBatches', 'giftItems', 'collectProgress'] as const : ['giftBatches', 'giftItems'] as const;
+  const tx = db.transaction([...stores], 'readwrite');
+  await tx.objectStore('giftBatches').delete(batchId);
+  for (const key of await tx.objectStore('giftItems').index('batchId').getAllKeys(batchId)) {
+    await tx.objectStore('giftItems').delete(key);
+  }
+  if (taskId) await tx.objectStore('collectProgress').delete(taskId);
+  await tx.done;
+};
+
+export const imageSearchGet = async (): Promise<ImageSearchResult | undefined> => {
+  const db = await getDB();
+  return db.get('imageSearch', 'latest') as Promise<ImageSearchResult | undefined>;
+};
+/** 图片搜索只在成功后原子替换旧结果；失败不得清空 */
+export const imageSearchReplace = async (result: ImageSearchResult): Promise<void> => {
+  const db = await getDB();
+  await db.put('imageSearch', result);
+};
+
+export const collectProgressPut = async (p: CollectProgress): Promise<void> => {
+  const db = await getDB();
+  await db.put('collectProgress', p);
+};
+export const collectProgressGet = async (taskId: string): Promise<CollectProgress | undefined> => {
+  const db = await getDB();
+  return db.get('collectProgress', taskId) as Promise<CollectProgress | undefined>;
+};
+export const collectProgressList = async (): Promise<CollectProgress[]> => {
+  const db = await getDB();
+  return db.getAll('collectProgress') as Promise<CollectProgress[]>;
+};
+export const collectProgressDelete = async (taskId: string): Promise<void> => {
+  const db = await getDB();
+  await db.delete('collectProgress', taskId);
+};
+
 // ---------- 备份 / 恢复 ----------
 export const EXPORTABLE_STORES = [
   'skuProducts', 'skuSnapshots', 'skuChanges', 'claimOrders', 'claimBatches',
   'tasks', 'logs', 'notificationLog', 'notifiedChanges',
+  'giftBatches', 'giftItems', 'imageSearch', 'collectProgress',
 ] as const;
 
 export const exportBackup = async (settingsJson: unknown): Promise<BackupFile> => {

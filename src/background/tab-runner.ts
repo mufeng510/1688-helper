@@ -77,6 +77,8 @@ export interface TabRunRequest {
   allFrames?: boolean;
   /** complete 后等待页面 SPA 创建 iframe（毫秒）。订单列表是 JS 懒创建的跨域 iframe，立即注入会落空 */
   settleMs?: number;
+  /** 注入世界；图片上传等需要页面 JS 上下文的场景用 MAIN */
+  injectWorld?: 'ISOLATED' | 'MAIN';
 }
 
 export type TabRunFailure =
@@ -121,6 +123,8 @@ export interface InjectIntoTabRequest {
   allFrames?: boolean;
   /** 诊断标签，便于日志关联（如 phaseA / phaseB） */
   tag?: string;
+  /** 注入世界：本地图片上传需 MAIN world 才能构造 File/DataTransfer */
+  world?: 'ISOLATED' | 'MAIN';
 }
 
 export interface InjectIntoTabOk<T> {
@@ -150,6 +154,7 @@ export const injectIntoTab = async <T>(tabId: number, req: InjectIntoTabRequest)
     const results = await chrome.scripting.executeScript({
       target: req.allFrames ? { tabId, allFrames: true } : { tabId },
       files: [req.injectFile],
+      ...(req.world ? { world: req.world } : {}),
     });
     const frames: FrameDiagnostic[] = results.map((r, i) => {
       const v = (r as { result?: unknown } | undefined)?.result;
@@ -205,7 +210,7 @@ export const runInBackgroundTab = async <T>(req: TabRunRequest): Promise<TabRunR
     if (fresh.discarded || fresh.frozen) {
       return { ok: false, error: { kind: 'frozen' }, tabId };
     }
-    const injected = await injectIntoTab<T>(tabId, { injectFile: req.injectFile, allFrames: req.allFrames, tag: req.injectFile });
+    const injected = await injectIntoTab<T>(tabId, { injectFile: req.injectFile, allFrames: req.allFrames, tag: req.injectFile, world: req.injectWorld });
     if (!injected.ok) {
       return { ok: false, error: { kind: 'inject_failed', message: injected.message }, tabId };
     }

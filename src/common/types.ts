@@ -191,9 +191,9 @@ export type ClaimApplyResult =
 
 // ---------- 任务队列 ----------
 
-export type TaskType = 'sku.scan' | 'claim.scan' | 'claim.apply' | 'notify.retry';
+export type TaskType = 'sku.scan' | 'claim.scan' | 'claim.apply' | 'notify.retry' | 'gift.collect' | 'image.search';
 
-export type TaskStatus = 'pending' | 'running' | 'done' | 'failed' | 'needs_human' | 'cancelled';
+export type TaskStatus = 'pending' | 'running' | 'done' | 'failed' | 'needs_human' | 'cancelled' | 'paused';
 
 export interface Task {
   id: string;
@@ -308,9 +308,153 @@ export type MessageRequest =
   | { type: 'import1688.testConnection'; baseUrl?: string }
   | { type: 'import1688.openProduct'; id: number }
   | { type: 'import1688.openSettings' }
-  | { type: 'import1688.openDoc' };
+  | { type: 'import1688.openDoc' }
+  // ---- 商品智能搜集 ----
+  | { type: 'collect.regions' }
+  | { type: 'collect.gift.start'; region: string }
+  | { type: 'collect.image.start'; imageDataUrl: string }
+  | { type: 'collect.pause'; taskId: string }
+  | { type: 'collect.resume'; taskId: string }
+  | { type: 'collect.stop'; taskId: string }
+  | { type: 'collect.status'; kind: 'gift' | 'image' };
 
 export type MessageResponse<T = unknown> =
   | { ok: true; data: T }
   /** code：HTTP 状态码（如 401/403），用于引导用户去设置页；缺省为非 HTTP 错误 */
   | { ok: false; error: string; code?: number };
+
+// ---------- 商品智能搜集 ----------
+
+/** 任务阶段（用于进度展示，存于 collectProgress.stage） */
+export type CollectStage =
+  | 'created'
+  | 'searching'
+  | 'opening_detail'
+  | 'verifying'
+  | 'paging'
+  | 'saving'
+  | 'done'
+  | 'stopped'
+  | 'failed'
+  | 'needs_human';
+
+export type CollectEndReason =
+  | 'target_reached'
+  | 'results_exhausted'
+  | 'stopped'
+  | 'error'
+  | 'needs_human';
+
+/** 用户在地区选择器中实际选择的层级；只采用原生控件提供的层级 */
+export type CollectRegionLevel = 'all' | 'macro' | 'province';
+
+export interface GiftBatch {
+  id: string;
+  taskId: string;
+  startedAt: number;
+  finishedAt?: number;
+  /** 用户选择的地区完整名称（「所有地区」/大区/省份） */
+  region: string;
+  regionLevel: CollectRegionLevel;
+  /** 默认收货地址地区（仅省/市，避免保存完整个人地址） */
+  addressRegion?: string;
+  candidateCount: number;
+  verifiedCount: number;
+  qualifiedCount: number;
+  endReason: CollectEndReason;
+}
+
+export interface GiftItem {
+  id: string;
+  batchId: string;
+  offerId: string;
+  title: string;
+  image?: string;
+  /** 一件购买实际适用价格；无法确认时为 null */
+  unitPrice: number | null;
+  /** 页面「1件价格」或 skuInfoMap 的原始文本，便于核对 */
+  unitPriceText?: string;
+  /** 按默认收货地址计算的运费；未知为 null（绝不按 0 处理） */
+  shippingFee: number | null;
+  shippingFeeText?: string;
+  /** unitPrice + shippingFee；任一未知则 null */
+  totalCost: number | null;
+  /** 详情页实际发货地区（可达市级） */
+  shipRegion: string | null;
+  /** 实际最小起购量；未知为 null */
+  moq: number | null;
+  url: string;
+  searchRegion: string;
+  collectedAt: number;
+}
+
+/** 小红书面单逐商品状态 */
+export type XhsWaybillStatus = 'supported' | 'not_supported' | 'unknown';
+
+export interface ImageSearchItem {
+  offerId: string;
+  /** 平台原始结果顺序（data-index），也是稳定排序的最后依据 */
+  rank: number;
+  image?: string;
+  title: string;
+  /** 平台提供的相似度数值；无数值为 null，不自行计算 */
+  similarity: number | null;
+  /** 相似度原始字段与数值（保留证据，如 aitheta_min_score / cosScore） */
+  similarityRaw?: Record<string, number>;
+  /** 列表可读取的价格；未知为 null */
+  price: number | null;
+  /** 运费；未知为 null，绝不当 0 */
+  shippingFee: number | null;
+  shippingFeeText?: string;
+  /** 发货地区（列表城市仅初筛，详情核验后覆盖） */
+  shipRegion: string | null;
+  /** 48 小时揽收率（百分数数值，如 100 表示 100%）；未知为 null */
+  pickup48h: number | null;
+  pickup48hText?: string;
+  xhsWaybill: XhsWaybillStatus;
+  url: string;
+  /** 详情页「1件价格」；未知为 null */
+  onePiecePrice: number | null;
+}
+
+/** 图片搜索只保留最近一次完整结果（single record, key='latest'） */
+export interface ImageSearchResult {
+  key: 'latest';
+  taskId: string;
+  startedAt: number;
+  finishedAt?: number;
+  /** 上传的参考图（data URL），按保存时间清理，避免长期占用 */
+  imageDataUrl?: string;
+  imageSavedAt?: number;
+  /** 一件代发筛选已通过（offerTags=1988226） */
+  onePieceDispatch: boolean;
+  items: ImageSearchItem[];
+  endReason: CollectEndReason;
+}
+
+/** 可恢复的搜集任务检查点：每处理一个商品就落盘，重启后从检查点续跑 */
+export interface CollectProgress {
+  taskId: string;
+  kind: 'gift' | 'image';
+  stage: CollectStage;
+  batchId?: string;
+  /** 礼品搜集：候选 offerId 列表与已处理集合 */
+  candidates?: string[];
+  scannedIds?: string[];
+  verifiedIds?: string[];
+  qualifiedIds?: string[];
+  /** 图片搜索：去重集合与已采集结果 */
+  seenIds?: string[];
+  collected?: ImageSearchItem[];
+  /** 后台标签 URL（图片搜索上传后得到的 imageId 页面） */
+  tabUrl?: string;
+  lastMessage?: string;
+  checkpointAt: number;
+}
+
+/** 原生地区控件读出的选项（不硬编码，来自 1688 搜索页） */
+export interface CollectRegionOptions {
+  fetchedAt: number;
+  macros: string[];
+  provinces: string[];
+}

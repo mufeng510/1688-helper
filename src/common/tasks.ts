@@ -32,6 +32,9 @@ const DEFAULT_MAX_ATTEMPTS: Record<TaskType, number> = {
   'claim.scan': 3,
   'claim.apply': 4, // 首次 + 最多 3 次重试（任务书要求）
   'notify.retry': 3,
+  // 搜集任务由任务自身按检查点续跑，不需要队列级多次重试
+  'gift.collect': 1,
+  'image.search': 1,
 };
 
 export const enqueue = async (opts: EnqueueOptions): Promise<Task | null> => {
@@ -130,7 +133,10 @@ export const recoverStaleTasks = async (): Promise<number> => {
   for (const task of running) {
     if (task.lockedUntil && task.lockedUntil > now) continue;
     const exhausted = task.attempts >= task.maxAttempts;
-    const next: Task = exhausted
+    // 商品搜集任务按检查点续跑，一次执行内部已处理所有商品；租约过期不能因 maxAttempts=1 直接判失败，
+    // 否则浏览器重启/Service Worker 回收后未完成任务无法自动恢复（任务书 §6.3）。
+    const checkpointed = task.type === 'gift.collect' || task.type === 'image.search';
+    const next: Task = exhausted && !checkpointed
       ? { ...task, status: 'failed', lastError: '任务中断且重试次数用尽', updatedAt: now }
       : { ...task, status: 'pending', runAfter: now + 5_000, lockedBy: undefined, lockedUntil: undefined, lastError: '任务中断，已重新入队', updatedAt: now };
     await tasksPut(next);
@@ -142,14 +148,38 @@ export const recoverStaleTasks = async (): Promise<number> => {
 
 export const cancelTask = async (taskId: string): Promise<boolean> => {
   const task = await tasksGet(taskId);
-  if (!task || (task.status !== 'pending' && task.status !== 'failed')) return false;
-  await tasksPut({ ...task, status: 'cancelled', updatedAt: Date.now() });
+  if (!task) return false;
+  // 搜集任务需要「停止」正在执行/已暂停的任务；其它任务严格沿用原语义，不改变现有功能行为
+  const collect = task.type === 'gift.collect' || task.type === 'image.search';
+  const allowed = task.status === 'pending' || task.status === 'failed' ||
+    (collect && (task.status === 'paused' || task.status === 'running'));
+  if (!allowed) return false;
+  await tasksPut({ ...task, status: 'cancelled', lockedUntil: undefined, lockedBy: undefined, updatedAt: Date.now() });
+  return true;
+};
+
+/** 手动暂停：任务保持可恢复，不清空检查点 */
+export const pauseTask = async (taskId: string): Promise<boolean> => {
+  const task = await tasksGet(taskId);
+  if (!task || (task.status !== 'pending' && task.status !== 'running' && task.status !== 'needs_human')) return false;
+  await tasksPut({ ...task, status: 'paused', lockedUntil: undefined, lockedBy: undefined, updatedAt: Date.now() });
+  return true;
+};
+
+/** 手动继续：从当前检查点重新入队 */
+export const resumeTask = async (taskId: string): Promise<boolean> => {
+  const task = await tasksGet(taskId);
+  if (!task || task.status !== 'paused') return false;
+  await tasksPut({ ...task, status: 'pending', attempts: 0, runAfter: Date.now(), lastError: undefined, lockedBy: undefined, lockedUntil: undefined, updatedAt: Date.now() });
   return true;
 };
 
 export const retryTask = async (taskId: string): Promise<boolean> => {
   const task = await tasksGet(taskId);
-  if (!task || (task.status !== 'failed' && task.status !== 'needs_human' && task.status !== 'cancelled')) return false;
+  if (!task) return false;
+  const collect = task.type === 'gift.collect' || task.type === 'image.search';
+  if (task.status !== 'failed' && task.status !== 'needs_human' && task.status !== 'cancelled' &&
+      !(collect && task.status === 'paused')) return false;
   await tasksPut({
     ...task,
     status: 'pending',

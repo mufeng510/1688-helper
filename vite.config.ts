@@ -21,6 +21,11 @@ export default defineConfig({
         'pages/inject/claim-collector': resolve(__dirname, 'src/pages/inject/claim-collector.ts'),
         'pages/inject/claim-apply-probe': resolve(__dirname, 'src/pages/inject/claim-apply-probe.ts'),
         'pages/inject/claim-result-list': resolve(__dirname, 'src/pages/inject/claim-result-list.ts'),
+        'pages/inject/collect-regions': resolve(__dirname, 'src/pages/inject/collect-regions.ts'),
+        'pages/inject/collect-gift-search': resolve(__dirname, 'src/pages/inject/collect-gift-search.ts'),
+        'pages/inject/collect-gift-detail': resolve(__dirname, 'src/pages/inject/collect-gift-detail.ts'),
+        'pages/inject/collect-image-upload': resolve(__dirname, 'src/pages/inject/collect-image-upload.ts'),
+        'pages/inject/collect-image-search': resolve(__dirname, 'src/pages/inject/collect-image-search.ts'),
       },
       output: {
         entryFileNames: '[name].js',

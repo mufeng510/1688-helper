@@ -6,19 +6,89 @@ import { processTasks, ensureAlarms } from './scheduler';
 import { testWebhook } from '@/common/notify';
 import { enqueueSkuScan } from '@/modules/sku/actions';
 import { runInBackgroundTab } from './tab-runner';
-import { metaSet } from '@/common/db';
+import {
+  metaGet, metaSet, tasksGet, tasksPut, tasksList,
+  collectProgressGet, collectProgressPut, giftBatchesList, giftItemsList, imageSearchGet,
+} from '@/common/db';
+import { cancelTask, pauseTask, resumeTask } from '@/common/tasks';
 import { scanOverdueOrders } from '@/modules/claim/claim';
-import { tasksGet, tasksPut } from '@/common/db';
+import { startGiftCollect } from '@/modules/collect/gift';
+import { startImageCollect } from '@/modules/collect/image';
 import { previewImport, executeImportRequest } from '@/modules/import1688/service';
 import { checkConnection, Import1688Error } from '@/modules/import1688/client';
 import { getImport1688Settings } from '@/modules/import1688/settings';
 import { normalizeBaseUrl } from '@/modules/import1688/payload';
-import type { MessageRequest, MessageResponse } from '@/common/types';
+import type { CollectRegionOptions, MessageRequest, MessageResponse } from '@/common/types';
 
 const log = logger('router');
 
 const ok = <T>(data: T): MessageResponse<T> => ({ ok: true, data });
 const fail = (error: string, code?: number): MessageResponse => ({ ok: false, error, ...(code !== undefined ? { code } : {}) });
+
+// ---------- 商品智能搜集 ----------
+const REGIONS_META_KEY = 'collect.regions';
+const REGIONS_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+// keywords 必须 GBK（docs/1688_PAGES.md §8.1）；读取地区选项不需要 province 参数
+const SEARCH_PAGE_URL = 'https://s.1688.com/selloffer/offer_search.htm?keywords=%C0%F1%C6%B7&beginPage=1';
+
+interface RegionsInjected {
+  ok: boolean;
+  macros?: string[];
+  provinces?: string[];
+  risk?: string;
+  error?: string;
+}
+
+/** 后台标签读一次原生地区选项，缓存 7 天（TTL 由 fetchedAt 判定） */
+const fetchRegionOptions = async (): Promise<CollectRegionOptions> => {
+  const cached = await metaGet<CollectRegionOptions>(REGIONS_META_KEY);
+  if (cached && Date.now() - cached.fetchedAt < REGIONS_TTL_MS) return cached;
+  const run = await runInBackgroundTab<RegionsInjected>({
+    url: SEARCH_PAGE_URL,
+    injectFile: 'pages/inject/collect-regions.js',
+    timeoutMs: 45_000,
+    settleMs: 3_000,
+  });
+  if (!run.ok) throw new Error(`地区选项读取失败（${run.error.kind}），请稍后重试`);
+  const value = run.value;
+  if (!value) throw new Error('地区选项读取失败（注入脚本无返回值，页面结构可能已变更）');
+  if (value.risk === 'login') throw new Error('1688 登录失效，请先登录后再读取地区选项');
+  if (value.risk === 'baxia') throw new Error('搜索页出现可见验证/拦截界面，请人工处理后重试');
+  if (!value.ok || !value.macros?.length || !value.provinces?.length) {
+    throw new Error(value.error ?? '未读到原生地区筛选控件（页面结构可能已变更）');
+  }
+  const fresh: CollectRegionOptions = { fetchedAt: Date.now(), macros: value.macros, provinces: value.provinces };
+  await metaSet(REGIONS_META_KEY, fresh);
+  await log.info('地区选项已读取并缓存', { macros: fresh.macros.length, provinces: fresh.provinces.length });
+  return fresh;
+};
+
+/** UI 轮询：任务状态 + 检查点 + 当前批次/结果摘要（不返回完整参考图 data URL） */
+const collectStatus = async (kind: 'gift' | 'image') => {
+  const type = kind === 'gift' ? 'gift.collect' : 'image.search';
+  const task = (await tasksList()).filter((t) => t.type === type).sort((a, b) => b.createdAt - a.createdAt)[0];
+  const taskSummary = task
+    ? {
+        id: task.id, type: task.type, status: task.status, attempts: task.attempts,
+        lastError: task.lastError, createdAt: task.createdAt, updatedAt: task.updatedAt,
+      }
+    : null;
+  const progress = task ? (await collectProgressGet(task.id)) ?? null : null;
+  if (kind === 'gift') {
+    const batch = task ? (await giftBatchesList()).find((b) => b.taskId === task.id) ?? null : null;
+    const items = batch ? await giftItemsList(batch.id) : [];
+    return { kind, region: batch?.region, task: taskSummary, progress, batch, items, count: items.length };
+  }
+  const stored = await imageSearchGet();
+  const result = stored ? { ...stored, imageDataUrl: undefined, hasImage: Boolean(stored.imageDataUrl) } : null;
+  return { kind, task: taskSummary, progress, result, count: stored?.items.length ?? 0 };
+};
+
+const setProgressStopped = async (taskId: string, message: string): Promise<void> => {
+  const progress = await collectProgressGet(taskId);
+  if (!progress) return;
+  await collectProgressPut({ ...progress, stage: 'stopped', lastMessage: message, checkpointAt: Date.now() });
+};
 
 const checkLogin = async (): Promise<{ loggedIn: boolean; checkedAt: number }> => {
   // 用后台标签访问买家工作台：根据是否跳转到登录页判断登录状态
@@ -95,6 +165,54 @@ export const handleMessage = async (msg: MessageRequest, sender?: chrome.runtime
         await ensureAlarms();
         await processTasks();
         return ok({ done: true });
+      // ---- 商品智能搜集 ----
+      case 'collect.regions':
+        return ok(await fetchRegionOptions());
+      case 'collect.gift.start': {
+        const region = String(msg.region ?? '').trim();
+        if (!region) return fail('请先选择地区');
+        const started = await startGiftCollect(region);
+        if (!started.enqueued) return fail(started.reason ?? '礼品搜集任务入队失败');
+        await ensureAlarms();
+        await processTasks();
+        return ok(started);
+      }
+      case 'collect.image.start': {
+        if (typeof msg.imageDataUrl !== 'string' || !msg.imageDataUrl.trim()) return fail('请先提供参考图片');
+        const started = await startImageCollect(msg.imageDataUrl);
+        if (!started.enqueued) return fail(started.reason ?? '图片搜索任务入队失败');
+        await ensureAlarms();
+        await processTasks();
+        return ok(started);
+      }
+      case 'collect.pause': {
+        const changed = await pauseTask(msg.taskId);
+        if (!changed) return fail('任务不存在或当前状态不可暂停');
+        await setProgressStopped(msg.taskId, '用户暂停');
+        await log.info('搜集任务已暂停', { taskId: msg.taskId });
+        return ok({ taskId: msg.taskId, paused: true });
+      }
+      case 'collect.resume': {
+        const changed = await resumeTask(msg.taskId);
+        if (!changed) return fail('任务不存在或不是暂停状态');
+        const progress = await collectProgressGet(msg.taskId);
+        if (progress) {
+          await collectProgressPut({ ...progress, lastMessage: '用户恢复', checkpointAt: Date.now() });
+        }
+        await log.info('搜集任务已恢复', { taskId: msg.taskId });
+        await ensureAlarms();
+        await processTasks();
+        return ok({ taskId: msg.taskId, resumed: true });
+      }
+      case 'collect.stop': {
+        const changed = await cancelTask(msg.taskId);
+        if (!changed) return fail('任务不存在或当前状态不可停止');
+        await setProgressStopped(msg.taskId, '用户停止');
+        await log.info('搜集任务已停止', { taskId: msg.taskId });
+        return ok({ taskId: msg.taskId, stopped: true });
+      }
+      case 'collect.status':
+        return ok(await collectStatus(msg.kind));
       case 'settings.get':
         return ok(await getSettings());
       case 'settings.set':

@@ -7,6 +7,8 @@ import {
 } from '@/common/tasks';
 import { scanSkuProduct } from '@/modules/sku/monitor';
 import { scanOverdueOrders, applyClaimOrder, finalizeCompletedBatches } from '@/modules/claim/claim';
+import { runGiftCollect } from '@/modules/collect/gift';
+import { runImageCollect } from '@/modules/collect/image';
 import type { Task } from '@/common/types';
 
 const log = logger('scheduler');
@@ -24,7 +26,9 @@ export const ensureAlarms = async (): Promise<void> => {
   }
 };
 
-const isTabTask = (t: Task): boolean => t.type === 'sku.scan' || t.type === 'claim.apply';
+// 搜集任务与 SKU/理赔共用「每 tick 单个标签任务」闸门，避免并发创建后台标签
+const isTabTask = (t: Task): boolean =>
+  t.type === 'sku.scan' || t.type === 'claim.apply' || t.type === 'gift.collect' || t.type === 'image.search';
 
 /** 按到期条件生成任务（去重入队），然后执行一批任务。 */
 export const tick = async (): Promise<void> => {
@@ -118,6 +122,19 @@ const executeTask = async (task: Task): Promise<void> => {
         } else {
           await requeueTask(task.id, result.reason ?? '申请失败', backoffFor(task.attempts));
         }
+        return;
+      }
+      case 'gift.collect': {
+        const result = await runGiftCollect(task);
+        // paused / cancelled 由 router 的暂停/停止消息已经写状态，这里不得覆盖（检查点由模块保留）
+        if (result.outcome === 'done') await completeTask(task.id);
+        else if (result.outcome === 'needs_human') await markNeedsHuman(task.id, result.reason ?? '礼品搜集需要人工处理');
+        return;
+      }
+      case 'image.search': {
+        const result = await runImageCollect(task);
+        if (result.outcome === 'done') await completeTask(task.id);
+        else if (result.outcome === 'needs_human') await markNeedsHuman(task.id, result.reason ?? '图片搜索需要人工处理');
         return;
       }
       case 'notify.retry':

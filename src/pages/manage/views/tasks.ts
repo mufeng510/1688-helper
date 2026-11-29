@@ -9,6 +9,8 @@ const TYPE_LABEL: Record<TaskType, string> = {
   'claim.scan': '理赔扫描',
   'claim.apply': '理赔申请',
   'notify.retry': '通知重试',
+  'gift.collect': '地区礼品搜集',
+  'image.search': '图片找货',
 };
 
 const STATUS_LABEL: Record<TaskStatus | 'all', string> = {
@@ -19,6 +21,7 @@ const STATUS_LABEL: Record<TaskStatus | 'all', string> = {
   failed: '失败',
   needs_human: '需人工处理',
   cancelled: '已取消',
+  paused: '已暂停',
 };
 
 const statusBadge = (s: string): string => {
@@ -28,6 +31,8 @@ const statusBadge = (s: string): string => {
     case 'done': return '<span class="badge badge--ok">已完成</span>';
     case 'failed': return '<span class="badge badge--err">失败</span>';
     case 'needs_human': return '<span class="badge badge--warn">需人工</span>';
+    case 'paused': return '<span class="badge badge--warn">已暂停</span>';
+    case 'cancelled': return '<span class="badge">已取消</span>';
     default: return `<span class="badge">${esc(s)}</span>`;
   }
 };

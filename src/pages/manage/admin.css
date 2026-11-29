@@ -75,3 +75,21 @@ code { background: #f5f4f2; padding: 1px 5px; border-radius: 4px; font-size: 11p
 .mono { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 11px; }
 .sku-name-link { color: var(--ink); text-decoration: none; font-weight: 600; }
 .sku-name-link:hover { color: var(--accent-dark); text-decoration: underline; }
+
+/* ---- 商品智能搜集 ---- */
+.collect-tabs { display: flex; gap: 6px; margin-bottom: 14px; border-bottom: 1px solid var(--line); }
+.collect-tab { border: 0; border-bottom: 2px solid transparent; background: transparent; padding: 8px 14px; font: inherit; font-size: 13px; color: var(--muted); cursor: pointer; }
+.collect-tab:hover { color: var(--accent-dark); }
+.collect-tab.active { color: var(--accent-dark); font-weight: 600; border-bottom-color: var(--accent); }
+.collect-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.collect-cell { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+.collect-k { display: block; color: var(--muted); font-size: 11px; }
+.collect-v { display: block; font-size: 13px; font-weight: 600; }
+.collect-table-wrap { overflow-x: auto; }
+.collect-table-wrap table { min-width: 760px; }
+.collect-batch { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin-bottom: 10px; background: var(--bg); }
+.collect-alert { background: #fff1ec; border-color: #f5c6bb; color: var(--err); font-weight: 600; }
+.collect-preview { width: 56px; height: 56px; }
+.collect-file-info { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+.collect-actions { margin-top: 10px; }
+.collect-rank { font-weight: 700; color: var(--accent-dark); }

@@ -74,7 +74,9 @@ export const sendNotification = async (payload: NotifyPayload): Promise<void> =>
       payload.forceDesktop ||
       (settings.desktopNotify.skuChanges && payload.type.startsWith('sku')) ||
       (settings.desktopNotify.claimBatch && payload.type.startsWith('claim')) ||
-      (settings.desktopNotify.exceptions && payload.type.startsWith('exception'));
+      (settings.desktopNotify.exceptions && payload.type.startsWith('exception')) ||
+      // 商品搜集：批次完成/异常摘要走桌面通知，不新增独立开关（个人自用，避免设置膨胀）
+      payload.type.startsWith('collect');
     if (allow) {
       try {
         await chrome.notifications.create(`${payload.type}:${payload.dedupeKey ?? newId('n')}`, {

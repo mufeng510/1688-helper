@@ -11,6 +11,7 @@
 - **模块 B（SKU 变化监控）**：完整交付的核心功能。全量 SKU 新增/删除/规格/属性/库存/价格变化监控，快照 diff，桌面+Webhook 通知。
 - **模块 D（1688 商品导入工作台，2026-11-15 新增，v0.4.0）**：商品页一键采集 → 工作台预览（ingest）→ 确认卡片 → 入库（execute）。增量功能，不改动既有模块。**端到端已真实验证（2026-11-15，调试实例 127.0.0.1:8081，见 `docs/IMPORT_1688.md`「端到端验证」）**；v0.4.0 增加重复导入防护（by-offer 检查 + 卡片已存在横幅/更新-新建单选 + execute `mode`/`allow_duplicate`），工作台侧契约已交付，实现待升级（见 `docs/IMPORT_1688.md`「重复导入防护」）。
 - **模块 C（HTML 采集）**：仅预留模块边界，不实现推送，不假设用户自建网站 API。
+- **模块 E（商品智能搜集，2026-11-29 新增）**：独立入口，含「地区礼品搜集」（GBK 关键词「礼品」+ 原生地区/起订量筛选 → 详情核验地区/MOQ/单件价/运费 → `单件价+运费 < 4` 严格筛选，每批最多 20 件，历史批次互不覆盖）与「图片找货」（原生以图搜款 + 原生一件代发筛选 → 无限滚动去重最多 100 件 → 四级严格排序；只保留最近一次完整结果）。共用底层后台标签/队列/存储/通知，不与理赔/SKU 业务逻辑混在一起。详见 `docs/COLLECT.md` 与 `docs/1688_PAGES.md` §8。
 
 ## 2. 核心业务规则（固化进代码）
 
@@ -35,7 +36,8 @@
 - `src/modules/import1688/`（模块 D）：`payload.ts`（纯逻辑，可单测）、`settings.ts`（独立 storage key `import1688`）、`client.ts`（SW fetch + 错误映射）、`collect.ts`（MAIN world 读 window.context/outerHTML）、`service.ts`、`types.ts`。
 - `src/pages/`：`inject/sku-collector.ts`（自包含注入脚本，SW 侧解析）、`inject/import-1688.ts`（模块 D content script，**classic script 必须自包含**）、`inject/claim-finder.ts`（模块 A Phase A：把列表 iframe 导航到 CTMO 视图，自包含）、`inject/claim-collector.ts`（模块 A Phase B：CTMO 视图订单提取，shadow DOM 穿透，自包含）、`inject/claim-apply-probe.ts`（模块 A 申请页只读探测，自包含）、`inject/claim-result-list.ts`（模块 A 结果回读，自包含）、`popup/`（加监控）、`manage/`（管理页：总览/理赔/SKU/任务/设置/日志/数据与备份）。
 - 构建：`vite.config.ts`（主构建，`emptyOutDir`）+ `vite.content.config.ts`（模块 D content script 单独打包，**必须在主构建后运行**）。`tab-runner.ts` 导出 `runInBackgroundTab`（后台标签采集）、`injectIntoTab`/`waitForComplete`（两阶段注入复用；`allFrames` 注入后取「第一个非 null/undefined frame 结果」——跨进程传输下「无返回值」的 frame 序列化为 null，2026-11-16 修复）。
-- `tests/`：Vitest + fake-indexeddb（94 用例全过）。
+- `src/modules/collect/`（模块 E）：`pure.ts`（筛选/地区匹配/四级排序/字段解析，可单测）、`gift.ts`（礼品搜集编排与详情解析）、`image.ts`（图搜上传/翻页/详情补齐/原子替换）；注入脚本 `src/pages/inject/collect-{regions,gift-search,gift-detail,image-upload,image-search}.ts`（自包含，vite 单独入口）。
+- `tests/`：Vitest + fake-indexeddb（155 用例全过，含搜集模块 32 例）。
 
 ## 4. 构建/安装/测试
 
@@ -52,6 +54,7 @@ npm run build:content  # 仅重打 content script（改 import-1688.ts 时够用
 
 ## 5. 已完成
 
+- [x] **模块 E 商品智能搜集（2026-11-29）**：新增独立管理页入口与两个功能 Tab；DB v1→v2 仅新增 store（旧数据零改动）；两种新任务共用单标签闸门并带检查点恢复；详情核验严格按「实际发货地区/起购量/一件购买有效价/默认地址运费」判定，未知一律不伪造；图搜用平台真实相似度与原生一件代发，四级排序未知排后，最近一次结果原子替换。typecheck 全绿、155/155 单测、构建成功（5 个收集注入脚本均非空）。真实页面结构与关键字段已实测（docs/1688_PAGES.md §8），MAIN world 上传路径真实页面验证通过。**扩展端到端实机点按待用户重载后执行**。详见 `docs/COLLECT.md`。
 - [x] **Popup 增加「📥 导入 1688」按钮 + 工具栏点击兜底注入（2026-11-17 晚）**：因 Edge 该扩展站点授权会被重置导致声明式 content_script 不注入，popup 打开时主动 `chrome.scripting.executeScript({files:['pages/inject/import-1688.js']})` 兜底（脚本自带防重 guard）；新增「📥 导入 1688」按钮：注入后程序化点击 FAB 直接打开导入确认卡，失败时显示明确报错（不再能让 FAB 永远静默缺失）。
 - [x] **工作台 Token 诊断修复（2026-11-19）**：「连接测试」旧实现只探 /api/health（不带 Token），Token 失效也显示成功；且 401 被固定文案掩盖。现：测试 = health 探测 + by-offer/123456 只读鉴权探测（200=Token 有效 / 401=无效（带工作台原话）/ 403=缺 manage 权限 / 404=旧版工作台无法验证）；401/403 映射带上工作台 detail 原文；SW 失败写管理页日志（import1688 模块，warn 级）。注意：测试成功≠Token 有效是旧 v0.5.2 的假象——真实环境若 401，requests 由 background SW 发出，页面 DevTools 看不到，需看管理页日志。
 - [x] **移除页面「📥 导入工作台」悬浮按钮（2026-11-19，用户决策）**：入口收敛为 popup「📥 导入 1688」按钮——点入后注入脚本（`chrome.scripting.executeScript`）并 `chrome.tabs.sendMessage({type:'import1688.openFromPopup'})` 直接弹预览确认卡；删除 FAB、manifest `content_scripts` 声明、popup 打开即注入逻辑。卡片/采集/SW/入库链路零改动。商店材料（permissions-justification：content_scripts 记为 v0.5.2 起移除；listing/screenshots/README/IMPORT_1688.md 同步）。**历史教训**：本项目从未有过可靠的声明式 content script 注入（Edge 重载即重置站点授权），popup 按需 executeScript 才是唯一稳定路径——新功能不要再依赖页面自动注入。
@@ -78,6 +81,7 @@ npm run build:content  # 仅重打 content script（改 import-1688.ts 时够用
 
 ## 6. 未完成 / 待办
 
+- [ ] **模块 E 实机端到端**：用户需在 chrome://extensions 重载扩展后，点开管理页「商品智能搜集」两个 Tab，实测启动/暂停/继续/停止、地区礼品搜集（真实合格商品与批次历史）、图片找货（上传→一件代发→排序结果）、浏览器重启恢复与风控暂停。**Agent 不代用户重载扩展**（会重置 1688 站点授权，见 §7 #12）。
 - [x] ~~真实揽收超时订单适配~~ → 已完成并端到端干跑验证（2026-11-16，见 §5）：live 发现（两阶段 CTMO 注入）→ 去重 → needs_human（已有理赔记录）→ 结果回读 rejected；重扫不重复入队。真实提交成功识别本期不做（需平台可提交场景 + 用户授权 + 单独评审）。
 - [ ] 真实 SKU 变化验证：目前真实对比仅跑到 `changes: 0`；真实库存/价格变化路径待线上变化发生时观察（比较逻辑已有 13+ 项单测覆盖）。
 - [ ] 真实通知送达验证：Webhook/桌面双通道机制已通（本地接收端收到 SW POST；notificationLog 见 desktop/claim.found/sent），但未向用户自己的接收端送达过一条真实 SKU 变化通知。
@@ -115,6 +119,8 @@ npm run build:content  # 仅重打 content script（改 import-1688.ts 时够用
 20. **匿名 `{html}` ingest 422（实测）**：工作台 ingest 的 html 路径无法解析 1688 内嵌 JS 字面量（含未加引号数字键），返回 422。扩展真实链路走 `window.context` + JSON.stringify，不受影响；不要为「HTML 兜底」路径做额外适配，除非工作台侧增强解析。
 22. **MV3 SW 启动期 `tabs.create` 报 `No current window`（2026-11-23 修复）**：alarm 可在浏览器窗口就绪前唤醒 SW；后台上下文无 current window，不显式传 windowId 就会失败（日志「后台标签创建失败」）。教训：SW 主动创建后台标签前必须确认窗口存在（`getAll` + 等 `onCreated`）并显式传 `windowId`；不要假设「浏览器启动 = 窗口已可用」，且不要把它当成采集失败累进连续失败数。统一入口见 `tab-runner.ts` 的 `createBackgroundTab`。
 23. **SKU 的 `skuName` 实为规格属性串（2026-11-23 写通知明细测试时发现）**：`skuModel.ts` 的 `normalizeSkuModel` 把 `name` 设为 `specAttrs` 拆分后拼接（如单维度 `颜色=白` → `颜色=白`），不是 `skuInfoMap` 的键（白）。历史变化/通知正文里 SKU 名称显示为规格串属既有行为，非 bug；写断言时别按直觉用短名。
+24. **1688 搜索页原生地区控件只有省级/大区级（2026-11-29 实测）**：没有省→市联动、没有城市级选项；扩展不得硬编码省市数据。大区无法与详情页省名可靠对应，礼品搜集对大区按保守规则不匹配任何商品（写 warn 日志）；城市级核验需求无法满足，属平台能力限制。
+25. **小红书面单逐商品判定（2026-11-29 用户指正）**：在商品详情页「密文代发」区块，`ul.consign-header-list img[alt]` 含 `小红书` 即支持（实测 alt 还有 淘宝(菜鸟)/拼多多/京东(无界面单)/抖音/快手）；区块在但无该图标=不支持，区块读不到=未知。图搜页 `tags=422978` 只是原生筛选器，**不是**逐商品字段，不得据此推断。
 
 ## 8. 用户环境事实
 
@@ -127,7 +133,7 @@ npm run build:content  # 仅重打 content script（改 import-1688.ts 时够用
 
 ## 9. 测试记录
 
-- 单测：`npm test` → 123/123 通过（compare/完整性/状态机/队列/去重/理赔流程/连续失败暂停/备份往返 + import1688 模块用例 + claim-discovery/claim-result-mapping 纯函数用例 + 2026-11-23 新增 SKU 通知正文汇总 `summary.test.ts` 5 例、后台标签启动竞态 `tab-runner.test.ts` 4 例）。
+- 单测：`npm test` → **155/155** 通过（原有 123 + 模块 E 32：`collect-pure.test.ts` 28 例覆盖严格 <4、未知排后、四级排序、地区层级、相似度解析；`collect-db.test.ts` 4 例覆盖 v1→v2 迁移旧数据不丢、batch/item 级联删除、图片结果原子替换、备份导出）。
 - 真实实采：见 §5 及 `docs/1688_PAGES.md` §6（首次建基准 → 二次对比 `changes: 0`）。
 - 模块 D e2e（2026-11-15）：ingest 200（context，104 KB 真实页面数据）→ preview 字段齐全；execute 200（API 构建 product id=4；扩展 UI 用户点按 product id=5/6，12 图本地 `/api/media/N/raw`，sha256 去重）；502 图片 404 整体回滚（product 计数不变）；400 白名单 / 422 offer_id pattern / 401 撤销 Token / 媒体无 Token 401 均复测；https 商品页 → http 回环工作台导入成功。详见 `docs/IMPORT_1688.md` 与 `docs/TEST_REPORT.md` §6。
 - 通知 e2e：Webhook（本地接收端收到 POST，payload 正确；修复 credentials 后无 Cookie）；桌面（notificationLog: claim.found/desktop/sent）。
@@ -141,3 +147,5 @@ npm run build:content  # 仅重打 content script（改 import-1688.ts 时够用
 - 接真实揽收超时订单时：先 `scrot` 截图存证结构 → 更新 `docs/1688_PAGES.md` → 改 `LiveOrderSource`/`LiveClaimExecutor` → 保留「needs_human」兜底。**本期的安全基线：LiveClaimExecutor 只读探测，不提交真实理赔；提交成功识别未经验证，启用前必须单独评审 + 用户明确授权 + 平台确有可提交场景。**
 - 模块 A 端到端干跑步骤（已验证，2026-11-16）：管理页 → 理赔 → 「立即扫描」→ 观察 发现 1 笔 → 入队 → 执行后「需要人工处理」(已有理赔记录) → 结果回读把 `resultStatus` 同步为 已驳回（该单已理赔失败）→ 再扫描验证不重复入队。登录失效应触发桌面通知 `exception.login`。**注意：发现链为两阶段 CTMO 注入（`claim-finder` 改写 URL 导航 → `claim-collector` 在 CTMO 视图提取），不要改回「点击 + 原地轮询」**。
 - 任何「页面结构变化」一律报告适配问题，不得静默产生错误数据（taskbook §十三）。
+- 改模块 E：`pure.ts` 与 `db.ts` 是共享契约，改动前先跑 `npm test`；新增注入脚本必须加入 `vite.config.ts` 的 rollup input，且**async 脚本必须以 `globalThis.__collectXxxResult = <IIFE>` 形式产生明确副作用**，否则被 Rollup 摇树成空 chunk。注入脚本选择器用 `[class*="..."]` 模糊匹配哈希类名。
+- 模块 E 判定顺序：`skuInfoMap` 的 `priceAmount` 是**数量**不是价格，单件价优先详情页「1件价格」，其次取 `priceAmount=1` 的最低 SKU 价；运费未知不得当 0；发货地区只认详情页，列表 `area@` 仅初筛。详见 `docs/COLLECT.md`。

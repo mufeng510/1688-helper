@@ -1,6 +1,7 @@
 // 管理页入口：基于 hash 的侧边导航，视图按需渲染。
 import { renderOverview } from './views/overview';
 import { renderSku } from './views/sku';
+import { renderCollect } from './views/collect';
 import { renderClaim } from './views/claim';
 import { renderTasks } from './views/tasks';
 import { renderSettings } from './views/settings';
@@ -10,6 +11,7 @@ import { renderData } from './views/data';
 const NAV = [
   { id: 'overview', label: '总览', render: renderOverview },
   { id: 'sku', label: 'SKU 监控', render: renderSku },
+  { id: 'collect', label: '商品智能搜集', render: renderCollect },
   { id: 'claim', label: '理赔管理', render: renderClaim },
   { id: 'tasks', label: '任务', render: renderTasks },
   { id: 'settings', label: '系统设置', render: renderSettings },
