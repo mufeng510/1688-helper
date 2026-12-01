@@ -48,6 +48,7 @@ interface DownloadProgressView {
   ok: number;
   failed: number;
   compressed: number;
+  errors: string[];
 }
 
 /** 在商品页主世界注入自包含脚本，读取高清主图/SKU 图 URL 与详情脚本文本 */
@@ -66,7 +67,7 @@ const collectDownloadImages = async (tabId: number): Promise<DownloadPayload | n
   }
 };
 
-/** popup 存活期间轮询 SW 写入的进度；popup 关闭后 SW 继续下载并弹桌面通知 */
+/** popup 存活期间轮询 SW 写入的进度；popup 关闭后 SW 继续下载，完成不再发桌面/Webhook 通知 */
 const watchProgress = (status: HTMLElement, btn: HTMLButtonElement): void => {
   const timer = window.setInterval(() => {
     void (async () => {
@@ -80,7 +81,7 @@ const watchProgress = (status: HTMLElement, btn: HTMLButtonElement): void => {
           btn.disabled = false;
           status.textContent = p.status === 'done'
             ? `已保存压缩包 ${p.zipName}：收录 ${p.ok}/${p.total} 张，压缩 ${p.compressed} 张。详见下载目录。`
-            : `打包结束：收录 ${p.ok}/${p.total}，失败 ${p.failed} 张（详见完成通知）。`;
+            : `打包结束：收录 ${p.ok}/${p.total}，失败 ${p.failed} 张${p.errors?.[0] ? `（${p.errors[0]}）` : ''}。`;
           if (p.status === 'done') status.className = 'status status--ok';
           else status.className = 'status status--err';
         }
@@ -175,7 +176,7 @@ const init = async () => {
         const resp = await chrome.runtime.sendMessage({ type: 'downloadImages.start', payload });
         if (!resp?.ok) throw new Error(resp?.error ?? '启动下载失败');
         const { total, zipName } = resp.data as { total?: number; zipName?: string };
-        status.textContent = `正在打包 ${total ?? 0} 张图片为 ${zipName ?? '压缩包'}${payload.detailError ? '（详情图读取失败，详见完成通知）' : ''}，完成后会弹桌面通知。`;
+        status.textContent = `正在打包 ${total ?? 0} 张图片为 ${zipName ?? '压缩包'}${payload.detailError ? '（详情图读取失败，主图/SKU 仍继续打包）' : ''}。`;
         status.className = 'status status--ok';
         watchProgress(status, downloadBtn);
       } catch (err) {

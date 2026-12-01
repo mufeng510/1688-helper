@@ -1,13 +1,10 @@
 // 1688 铺货资料下载编排（SW 侧）：把所有图片交给 offscreen 打包成 ZIP → SW 只下载一个 blob URL。
-// 进度写 chrome.storage.session 供 popup 轮询；结束时桌面通知。
-import { logger } from '@/common/log';
-import { sendNotification } from '@/common/notify';
+// 进度写 chrome.storage.session 供 popup 轮询。
+// 用户要求：下载完成不再发送桌面/Webhook 通知，也不写日志；仅更新进度供 popup 显示。
 import {
   buildDownloadItems, countDroppedUrls, zipNameOf,
   type DownloadImagesPayload, type DownloadItem,
 } from './pure';
-
-const log = logger('downloadImages');
 
 const PROGRESS_KEY = 'downloadImages.progress';
 /** updatedAt 超过该值视为陈旧任务（如 SW 被回收），允许新任务抢占 */
@@ -39,20 +36,23 @@ export const readProgress = async (): Promise<DownloadProgress | undefined> => {
 const writeProgress = async (progress: DownloadProgress): Promise<void> => {
   try {
     await chrome.storage.session.set({ [PROGRESS_KEY]: progress });
-  } catch (err) {
-    // 进度写入失败不能中断打包/下载本身
-    console.warn('[1688helper] 铺货下载进度写入失败', err);
+  } catch {
+    // 进度写入失败不能中断打包/下载本身（不写日志）
   }
 };
 
-/** offscreen 每处理完一张图就回报一次，SW 更新进度供 popup 轮询 */
+/** offscreen 每处理完一张图就回报一次，SW 更新进度供 popup 轮询；绝不向上抛错、不写日志 */
 export const applyProgress = async (done: number, total: number): Promise<void> => {
-  const progress = await readProgress();
-  if (!progress || progress.status !== 'running') return;
-  progress.done = Math.min(done, total);
-  progress.total = total;
-  progress.updatedAt = Date.now();
-  await writeProgress(progress);
+  try {
+    const progress = await readProgress();
+    if (!progress || progress.status !== 'running') return;
+    progress.done = Math.min(done, total);
+    progress.total = total;
+    progress.updatedAt = Date.now();
+    await writeProgress(progress);
+  } catch {
+    /* 进度上报失败不影响打包 */
+  }
 };
 
 interface ZipResult {
@@ -108,8 +108,8 @@ const closeOffscreen = async (): Promise<void> => {
     await new Promise((r) => setTimeout(r, 1500));
     await chrome.runtime.sendMessage({ type: 'downloadImages.cleanup' });
     if (await hasOffscreenDocument()) await chrome.offscreen.closeDocument();
-  } catch (err) {
-    console.warn('[1688helper] 铺货下载 offscreen 清理失败', err);
+  } catch {
+    // offscreen 清理失败不影响下载（不写日志）
   }
 };
 
@@ -153,25 +153,7 @@ const runAll = async (
   progress.status = progress.ok > 0 ? 'done' : 'failed';
   progress.updatedAt = Date.now();
   await writeProgress(progress);
-
-  const errorText = progress.errors.length ? ` 原因：${progress.errors[0]}` : '';
-  const summary = `商品 ${progress.offerId} 铺货资料压缩包 ${progress.zipName}：收录 ${progress.ok}/${progress.total} 张，压缩 ${progress.compressed} 张，失败 ${progress.failed} 张。${warnings.length ? `注意：${warnings.join('；')}` : ''}${errorText}`;
-  await log.info('铺货资料下载结束', {
-    offerId: progress.offerId, total: progress.total, ok: progress.ok,
-    failed: progress.failed, compressed: progress.compressed, warnings, errors: progress.errors,
-  });
-  try {
-    await sendNotification({
-      type: 'collect.images.done',
-      title: progress.status === 'done' && warnings.length === 0 ? '铺货资料压缩包下载完成' : '铺货资料压缩包部分失败',
-      body: summary,
-      dedupeKey: `download-images:${progress.offerId}:${progress.startedAt}`,
-      forceDesktop: true,
-    });
-  } catch (err) {
-    // 通知失败不影响已完成的下载
-    console.warn('[1688helper] 铺货下载通知失败', err);
-  }
+  // 不发通知、不写日志；结果只反映在 popup 进度里
 };
 
 /** 启动打包下载：立即返回图片总数与压缩包名，后台逐张处理 */
@@ -197,12 +179,10 @@ export const startDownloadImages = async (payload: DownloadImagesPayload): Promi
       total: items.length, done: 0, ok: 0, failed: 0, compressed: 0, errors: [],
     };
     await writeProgress(progress);
-    await log.info('铺货资料打包开始', { offerId, total: items.length, warnings });
     void runAll(items, payload, progress, warnings).catch((err) => {
       progress.status = 'failed';
       progress.errors.push(`任务异常：${err instanceof Error ? err.message : String(err)}`.slice(0, 200));
       void writeProgress(progress);
-      void log.error('铺货资料下载任务异常', String(err));
     });
     return { total: items.length, zipName };
   } finally {

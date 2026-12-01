@@ -272,8 +272,7 @@ export const handleMessage = async (msg: MessageRequest, sender?: chrome.runtime
           return ok(await startDownloadImages(msg.payload));
         } catch (err) {
           const message = err instanceof Error ? err.message : String(err);
-          await log.warn('铺货资料下载启动失败', message);
-          return fail(message);
+          return fail(message); // 用户要求不写日志；错误仅返回 popup
         }
       }
       case 'settings.testWebhook':
