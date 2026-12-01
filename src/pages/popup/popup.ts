@@ -29,6 +29,69 @@ const injectImport = async (tabId: number): Promise<boolean> => {
   }
 };
 
+interface DownloadPayload {
+  ok: boolean;
+  offerId?: string;
+  main?: string[];
+  sku?: string[];
+  detailText?: string;
+  detailError?: string;
+  error?: string;
+}
+
+interface DownloadProgressView {
+  status: 'running' | 'done' | 'failed';
+  offerId: string;
+  zipName: string;
+  total: number;
+  done: number;
+  ok: number;
+  failed: number;
+  compressed: number;
+}
+
+/** 在商品页主世界注入自包含脚本，读取高清主图/SKU 图 URL 与详情脚本文本 */
+const collectDownloadImages = async (tabId: number): Promise<DownloadPayload | null> => {
+  try {
+    const results = await chrome.scripting.executeScript({
+      target: { tabId },
+      world: 'MAIN',
+      files: ['pages/inject/download-images.js'],
+    });
+    const value = results[0]?.result as DownloadPayload | undefined;
+    if (!value || value.ok !== true) throw new Error(value?.error ?? '注入脚本无返回');
+    return value;
+  } catch (err) {
+    throw new Error(err instanceof Error ? err.message : String(err));
+  }
+};
+
+/** popup 存活期间轮询 SW 写入的进度；popup 关闭后 SW 继续下载并弹桌面通知 */
+const watchProgress = (status: HTMLElement, btn: HTMLButtonElement): void => {
+  const timer = window.setInterval(() => {
+    void (async () => {
+      try {
+        const stored = await chrome.storage.session.get('downloadImages.progress');
+        const p = stored['downloadImages.progress'] as DownloadProgressView | undefined;
+        if (!p) return;
+        status.textContent = `打包中 ${p.done}/${p.total}（压缩 ${p.compressed}，失败 ${p.failed}）…`;
+        if (p.status !== 'running') {
+          window.clearInterval(timer);
+          btn.disabled = false;
+          status.textContent = p.status === 'done'
+            ? `已保存压缩包 ${p.zipName}：收录 ${p.ok}/${p.total} 张，压缩 ${p.compressed} 张。详见下载目录。`
+            : `打包结束：收录 ${p.ok}/${p.total}，失败 ${p.failed} 张（详见完成通知）。`;
+          if (p.status === 'done') status.className = 'status status--ok';
+          else status.className = 'status status--err';
+        }
+      } catch {
+        window.clearInterval(timer);
+        btn.disabled = false;
+      }
+    })();
+  }, 500);
+};
+
 const init = async () => {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   const url = tab?.url ?? '';
@@ -54,8 +117,10 @@ const init = async () => {
       <div class="card__meta">商品 ID：${esc(parsed.offerId)}</div>
       <button id="addBtn" class="btn">添加监控</button>
       <button id="importBtn" class="btn btn--ghost">📥 导入 1688</button>
+      <button id="downloadBtn" class="btn btn--ghost">下载铺货资料</button>
       <div id="status"></div>
     </div>`);
+  const downloadBtn = document.getElementById('downloadBtn') as HTMLButtonElement;
   const addBtn = document.getElementById('addBtn') as HTMLButtonElement;
   const importBtn = document.getElementById('importBtn') as HTMLButtonElement;
   const status = document.getElementById('status')!;
@@ -94,6 +159,28 @@ const init = async () => {
       } catch {
         importBtn.disabled = false;
         status.textContent = '无法触发导入界面：扩展重载后旧页面中的脚本已失效，请刷新页面后重试。';
+        status.className = 'status status--err';
+      }
+    })();
+  });
+
+  downloadBtn.addEventListener('click', () => {
+    downloadBtn.disabled = true;
+    void (async () => {
+      status.textContent = '正在读取商品图片…';
+      status.className = 'status';
+      try {
+        const payload = await collectDownloadImages(tab.id!);
+        if (!payload) throw new Error('未取得商品图片数据');
+        const resp = await chrome.runtime.sendMessage({ type: 'downloadImages.start', payload });
+        if (!resp?.ok) throw new Error(resp?.error ?? '启动下载失败');
+        const { total, zipName } = resp.data as { total?: number; zipName?: string };
+        status.textContent = `正在打包 ${total ?? 0} 张图片为 ${zipName ?? '压缩包'}${payload.detailError ? '（详情图读取失败，详见完成通知）' : ''}，完成后会弹桌面通知。`;
+        status.className = 'status status--ok';
+        watchProgress(status, downloadBtn);
+      } catch (err) {
+        downloadBtn.disabled = false;
+        status.textContent = `下载失败：${err instanceof Error ? err.message : String(err)}`;
         status.className = 'status status--err';
       }
     })();

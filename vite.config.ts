@@ -26,6 +26,8 @@ export default defineConfig({
         'pages/inject/collect-gift-detail': resolve(__dirname, 'src/pages/inject/collect-gift-detail.ts'),
         'pages/inject/collect-image-upload': resolve(__dirname, 'src/pages/inject/collect-image-upload.ts'),
         'pages/inject/collect-image-search': resolve(__dirname, 'src/pages/inject/collect-image-search.ts'),
+        'pages/inject/download-images': resolve(__dirname, 'src/pages/inject/download-images.ts'),
+        'pages/offscreen/offscreen': resolve(__dirname, 'src/offscreen/offscreen.ts'),
       },
       output: {
         entryFileNames: '[name].js',

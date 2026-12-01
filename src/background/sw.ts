@@ -30,6 +30,9 @@ chrome.alarms.onAlarm.addListener((alarm) => {
 });
 
 chrome.runtime.onMessage.addListener((msg: MessageRequest, sender, sendResponse: (response: MessageResponse) => void) => {
+  // 内部 offscreen 消息由 offscreen 文档响应；SW 自身不调用 sendResponse，避免抢占通道
+  const internal = (msg as { type?: string }).type;
+  if (internal === 'downloadImages.makeZip' || internal === 'downloadImages.cleanup' || internal === 'downloadImages.ping') return false;
   handleMessage(msg, sender)
     .then(sendResponse)
     .catch((err) => sendResponse({ ok: false, error: err instanceof Error ? err.message : String(err) }));

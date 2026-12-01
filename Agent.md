@@ -37,6 +37,7 @@
 - `src/pages/`：`inject/sku-collector.ts`（自包含注入脚本，SW 侧解析）、`inject/import-1688.ts`（模块 D content script，**classic script 必须自包含**）、`inject/claim-finder.ts`（模块 A Phase A：把列表 iframe 导航到 CTMO 视图，自包含）、`inject/claim-collector.ts`（模块 A Phase B：CTMO 视图订单提取，shadow DOM 穿透，自包含）、`inject/claim-apply-probe.ts`（模块 A 申请页只读探测，自包含）、`inject/claim-result-list.ts`（模块 A 结果回读，自包含）、`popup/`（加监控）、`manage/`（管理页：总览/理赔/SKU/任务/设置/日志/数据与备份）。
 - 构建：`vite.config.ts`（主构建，`emptyOutDir`）+ `vite.content.config.ts`（模块 D content script 单独打包，**必须在主构建后运行**）。`tab-runner.ts` 导出 `runInBackgroundTab`（后台标签采集）、`injectIntoTab`/`waitForComplete`（两阶段注入复用；`allFrames` 注入后取「第一个非 null/undefined frame 结果」——跨进程传输下「无返回值」的 frame 序列化为 null，2026-11-16 修复）。
 - `src/modules/collect/`（模块 E）：`pure.ts`（筛选/地区匹配/四级排序/字段解析，可单测）、`gift.ts`（礼品搜集编排与详情解析）、`image.ts`（图搜上传/翻页/详情补齐/原子替换）；注入脚本 `src/pages/inject/collect-{regions,gift-search,gift-detail,image-upload,image-search}.ts`（自包含，vite 单独入口）。
+- `src/modules/downloadImages/`（铺货资料下载）：`pure.ts`（高清 URL 归一化/详情脚本解析/ZIP 条目清单与命名/3MiB 判定，可单测）、`zip.ts`（自实现 STORE 打包 + CRC32，无依赖）、`service.ts`（SW 编排 → 单个 ZIP 下载 → session 进度 + 桌面通知）、`src/offscreen/offscreen.ts` + `public/pages/offscreen/offscreen.html`（offscreen 文档取字节 → DOM canvas 压缩 → STORE 打包 → blob URL；避开 SW 下载 API 对超长 data URL 的截断风险）；注入脚本 `src/pages/inject/download-images.ts`（MAIN world 自包含，vite 主构建入口）。manifest 新增 `downloads` 权限与 `*://*.alicdn.com/*` host。详见 `docs/DOWNLOAD_IMAGES.md`。
 - `tests/`：Vitest + fake-indexeddb（155 用例全过，含搜集模块 32 例）。
 
 ## 4. 构建/安装/测试
@@ -54,6 +55,7 @@ npm run build:content  # 仅重打 content script（改 import-1688.ts 时够用
 
 ## 5. 已完成
 
+- [x] **Popup 铺货资料下载（2026-11-29）**：商品卡片新增「⬇️ 下载铺货资料」按钮 → popup 按需 MAIN world 注入 `download-images.js` 读 `window.context` 的高清主图（`images[].fullPathImageURI`，剔除 220x220/310x310/search/summ 预览）、SKU 图（`skuModel.skuProps[].value[].imageUrl`）、详情接口 `detailUrl` 的 `var offer_details` 脚本 → offscreen 逐张取高清字节，超 3MiB 的主图/SKU 图用 DOM canvas 压到 ≤3MiB（先保格式/分辨率、PNG 优先保 PNG再退回 JPEG、JPEG 源降质量再降尺寸；达不到就跳过并说明，详情图不压缩），最后用自实现 ZIP 写入器（STORE + CRC32）打成一个 `1688-<offerId>-铺货资料.zip`，条目名 `主图01.JPG`/`详情图01.JPG`/`SKU图01.JPG`（真实格式大写扩展名、压缩保留 PNG 则 `.PNG`、序号按商品内顺序）。offscreen 生成 blob URL 交 SW 下载单个 ZIP（避开 data URL 截断风险）；进度写 `chrome.storage.session` 供 popup 轮询，结束发桌面通知。manifest 加 `downloads` + alicdn host（`fetch` 用 `credentials:'omit'`）。typecheck 全绿、172/172 单测（新增 17 例，含 ZIP 结构/CRC32/中文名）、构建成功且注入/offscreen 产物非空。**真实商品 1099316833668 端到端验证通过（本地 Node 同套代码 + 真实图片）：主图 31 + 详情图 11 + SKU 图 26 = 68 条，ZIP 完整性/中文名/顺序全部校验通过，最大单图 446,882 字节（未触发压缩分支）**。**headless Chromium 解压加载 dist 的真实浏览器 E2E：修复前复现「0/68 失败」根因（manifest 缺 `offscreen` 权限 + `hasDocument()` 仅 150+），修复后 68/68 收录、`status=done`、`errors=[]`**。用户浏览器实机落盘、>3MiB 压缩结果、通知送达与 Edge 授权后注入待用户重载实测（Agent 不代重载）。详见 `docs/DOWNLOAD_IMAGES.md`。
 - [x] **模块 E 商品智能搜集（2026-11-29）**：新增独立管理页入口与两个功能 Tab；DB v1→v2 仅新增 store（旧数据零改动）；两种新任务共用单标签闸门并带检查点恢复；详情核验严格按「实际发货地区/起购量/一件购买有效价/默认地址运费」判定，未知一律不伪造；图搜用平台真实相似度与原生一件代发，四级排序未知排后，最近一次结果原子替换。typecheck 全绿、155/155 单测、构建成功（5 个收集注入脚本均非空）。真实页面结构与关键字段已实测（docs/1688_PAGES.md §8），MAIN world 上传路径真实页面验证通过。**扩展端到端实机点按待用户重载后执行**。详见 `docs/COLLECT.md`。
 - [x] **Popup 增加「📥 导入 1688」按钮 + 工具栏点击兜底注入（2026-11-17 晚）**：因 Edge 该扩展站点授权会被重置导致声明式 content_script 不注入，popup 打开时主动 `chrome.scripting.executeScript({files:['pages/inject/import-1688.js']})` 兜底（脚本自带防重 guard）；新增「📥 导入 1688」按钮：注入后程序化点击 FAB 直接打开导入确认卡，失败时显示明确报错（不再能让 FAB 永远静默缺失）。
 - [x] **工作台 Token 诊断修复（2026-11-19）**：「连接测试」旧实现只探 /api/health（不带 Token），Token 失效也显示成功；且 401 被固定文案掩盖。现：测试 = health 探测 + by-offer/123456 只读鉴权探测（200=Token 有效 / 401=无效（带工作台原话）/ 403=缺 manage 权限 / 404=旧版工作台无法验证）；401/403 映射带上工作台 detail 原文；SW 失败写管理页日志（import1688 模块，warn 级）。注意：测试成功≠Token 有效是旧 v0.5.2 的假象——真实环境若 401，requests 由 background SW 发出，页面 DevTools 看不到，需看管理页日志。
@@ -81,6 +83,7 @@ npm run build:content  # 仅重打 content script（改 import-1688.ts 时够用
 
 ## 6. 未完成 / 待办
 
+- [ ] **铺货资料下载实机端到端**：用户需在 chrome://extensions 重载扩展后，在商品详情页点「⬇️ 下载铺货资料」，确认 ZIP 压缩包落盘且三类图片齐全、>3MiB 主图/SKU 图被压到 ≤3MiB、桌面通知到达、popup 进度正确。**Agent 不代用户重载扩展**（会重置 1688 站点授权）。
 - [ ] **模块 E 实机端到端**：用户需在 chrome://extensions 重载扩展后，点开管理页「商品智能搜集」两个 Tab，实测启动/暂停/继续/停止、地区礼品搜集（真实合格商品与批次历史）、图片找货（上传→一件代发→排序结果）、浏览器重启恢复与风控暂停。**Agent 不代用户重载扩展**（会重置 1688 站点授权，见 §7 #12）。
 - [x] ~~真实揽收超时订单适配~~ → 已完成并端到端干跑验证（2026-11-16，见 §5）：live 发现（两阶段 CTMO 注入）→ 去重 → needs_human（已有理赔记录）→ 结果回读 rejected；重扫不重复入队。真实提交成功识别本期不做（需平台可提交场景 + 用户授权 + 单独评审）。
 - [ ] 真实 SKU 变化验证：目前真实对比仅跑到 `changes: 0`；真实库存/价格变化路径待线上变化发生时观察（比较逻辑已有 13+ 项单测覆盖）。
@@ -121,6 +124,8 @@ npm run build:content  # 仅重打 content script（改 import-1688.ts 时够用
 23. **SKU 的 `skuName` 实为规格属性串（2026-11-23 写通知明细测试时发现）**：`skuModel.ts` 的 `normalizeSkuModel` 把 `name` 设为 `specAttrs` 拆分后拼接（如单维度 `颜色=白` → `颜色=白`），不是 `skuInfoMap` 的键（白）。历史变化/通知正文里 SKU 名称显示为规格串属既有行为，非 bug；写断言时别按直觉用短名。
 24. **1688 搜索页原生地区控件只有省级/大区级（2026-11-29 实测）**：没有省→市联动、没有城市级选项；扩展不得硬编码省市数据。大区无法与详情页省名可靠对应，礼品搜集对大区按保守规则不匹配任何商品（写 warn 日志）；城市级核验需求无法满足，属平台能力限制。
 25. **小红书面单逐商品判定（2026-11-29 用户指正）**：在商品详情页「密文代发」区块，`ul.consign-header-list img[alt]` 含 `小红书` 即支持（实测 alt 还有 淘宝(菜鸟)/拼多多/京东(无界面单)/抖音/快手）；区块在但无该图标=不支持，区块读不到=未知。图搜页 `tags=422978` 只是原生筛选器，**不是**逐商品字段，不得据此推断。
+27. **PNG 高清原图可达性（2026-11-29 研究）**：能下 PNG 高清原图的前提是卖家上传的就是 PNG；阿里云 CDN 返回最高清那一份、不做格式转换（追加 `.png`/`.webp`→404，`x-oss-process=image/format,*` 无效）；`.220x220`/`.310x310`/`.search`/`.summ` 是派生预览图、非原图；**页面看到的不一定是原图，`fullPathImageURI` 是 CDN 处理/重编码过的最高清变体，不保证与卖家裸原文件字节一致，请求更大尺寸不放大**（`.2400x2400`→1px 占位）；**你在 1688 看到的通常是处理后的缩略图，不是原图**。**PNG + 高清 + ≤3MiB 三者不可兼得**（PNG 无有损质量参数，降体积只能降尺寸或转 JPEG）。现实取舍：≤3MiB PNG 原图原字节 `.PNG`；超 3MiB PNG 主图/SKU **先试 PNG（保 PNG 但可能降尺寸）再退回 JPEG**；JPEG 源降质量再降尺寸。硬规则不变：主图/SKU 图 ≤3MiB、详情图不压缩。实测真实浏览器 + 合成 7.69MB 噪声 PNG：offscreen `compressed=1`、产物 ≤3MiB。**用登录态 Chrome 只读扫了共 8 个真实商品**（curl 2 + 搜索「礼品」取结果 6）：全部商品图/详情图/SKU 均 JPEG、无 `.png`/`.webp`；原图分辨率 800²/1600²/1920² 不等，`fullPathImageURI` 无尺寸后缀；详情图部分带 `?__r__=`；未发现 PNG 原图商品图。详见 `docs/DOWNLOAD_IMAGES.md`「PNG 高清原图可达性」。
+26. **`chrome.offscreen` 两个坑（2026-11-29 铺货下载用户实测暴露）**：① 必须在 manifest `permissions` 里声明 `offscreen`，否则 SW 中 `chrome.offscreen === undefined`，一调用就报 `Cannot read properties of undefined (reading 'hasDocument')`，表现为「收录 0/N、失败 N」；② `chrome.offscreen.hasDocument()` 仅 Chrome 150+，本项目最低 120，判定已存在文档要用 `chrome.runtime.getContexts({contextTypes:['OFFSCREEN_DOCUMENT'],documentUrls:[...]})`（116+）。教训：用新的 chrome.* API 前必须核对「是否需要新权限」和「最低 Chrome 版本」，并在真实浏览器（headless Chromium + 解压加载 dist）跑一次，纯单测无法发现这两类问题。
 
 ## 8. 用户环境事实
 
@@ -133,7 +138,7 @@ npm run build:content  # 仅重打 content script（改 import-1688.ts 时够用
 
 ## 9. 测试记录
 
-- 单测：`npm test` → **155/155** 通过（原有 123 + 模块 E 32：`collect-pure.test.ts` 28 例覆盖严格 <4、未知排后、四级排序、地区层级、相似度解析；`collect-db.test.ts` 4 例覆盖 v1→v2 迁移旧数据不丢、batch/item 级联删除、图片结果原子替换、备份导出）。
+- 单测：`npm test` → **172/172** 通过（原有 155 + 铺货下载 17：`download-images.test.ts` 14 例覆盖高清后缀剥离/合法名保留/协议相对与相对路径、详情脚本懒加载属性解析、ZIP 条目命名与保序、3MiB 边界与压缩策略、URL 清洗与丢弃计数；`zip.test.ts` 3 例覆盖 CRC32 标准向量、ZIP 中央目录/本地头/中文名解析、空清单）；模块 E 32：`collect-pure.test.ts` 28 例覆盖严格 <4、未知排后、四级排序、地区层级、相似度解析；`collect-db.test.ts` 4 例覆盖 v1→v2 迁移旧数据不丢、batch/item 级联删除、图片结果原子替换、备份导出）。
 - 真实实采：见 §5 及 `docs/1688_PAGES.md` §6（首次建基准 → 二次对比 `changes: 0`）。
 - 模块 D e2e（2026-11-15）：ingest 200（context，104 KB 真实页面数据）→ preview 字段齐全；execute 200（API 构建 product id=4；扩展 UI 用户点按 product id=5/6，12 图本地 `/api/media/N/raw`，sha256 去重）；502 图片 404 整体回滚（product 计数不变）；400 白名单 / 422 offer_id pattern / 401 撤销 Token / 媒体无 Token 401 均复测；https 商品页 → http 回环工作台导入成功。详见 `docs/IMPORT_1688.md` 与 `docs/TEST_REPORT.md` §6。
 - 通知 e2e：Webhook（本地接收端收到 POST，payload 正确；修复 credentials 后无 Cookie）；桌面（notificationLog: claim.found/desktop/sent）。

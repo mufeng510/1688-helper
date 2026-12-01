@@ -18,6 +18,7 @@ import { previewImport, executeImportRequest } from '@/modules/import1688/servic
 import { checkConnection, Import1688Error } from '@/modules/import1688/client';
 import { getImport1688Settings } from '@/modules/import1688/settings';
 import { normalizeBaseUrl } from '@/modules/import1688/payload';
+import { applyProgress, startDownloadImages } from '@/modules/downloadImages/service';
 import type { CollectRegionOptions, MessageRequest, MessageResponse } from '@/common/types';
 
 const log = logger('router');
@@ -261,6 +262,19 @@ export const handleMessage = async (msg: MessageRequest, sender?: chrome.runtime
       case 'import1688.openDoc': {
         await chrome.tabs.create({ url: 'https://github.com/mufeng510/xhs-workstation/blob/main/docs/import-1688.md' });
         return ok({ opened: true });
+      }
+      case 'downloadImages.progress':
+        await applyProgress(msg.done, msg.total);
+        return ok({ applied: true });
+      case 'downloadImages.start': {
+        if (!msg.payload || typeof msg.payload !== 'object') return fail('铺货资料数据非法');
+        try {
+          return ok(await startDownloadImages(msg.payload));
+        } catch (err) {
+          const message = err instanceof Error ? err.message : String(err);
+          await log.warn('铺货资料下载启动失败', message);
+          return fail(message);
+        }
       }
       case 'settings.testWebhook':
         return ok(await testWebhook());

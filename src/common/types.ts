@@ -1,4 +1,5 @@
 // 共享类型定义（SW / admin 页 / inject 脚本共用）
+import type { DownloadImagesPayload } from '@/modules/downloadImages/pure';
 
 // ---------- SKU 监控 ----------
 
@@ -316,7 +317,11 @@ export type MessageRequest =
   | { type: 'collect.pause'; taskId: string }
   | { type: 'collect.resume'; taskId: string }
   | { type: 'collect.stop'; taskId: string }
-  | { type: 'collect.status'; kind: 'gift' | 'image' };
+  | { type: 'collect.status'; kind: 'gift' | 'image' }
+  // ---- 铺货资料下载 ----
+  | { type: 'downloadImages.start'; payload: DownloadImagesPayload }
+  /** offscreen → SW：每处理完一张图回报进度 */
+  | { type: 'downloadImages.progress'; done: number; total: number };
 
 export type MessageResponse<T = unknown> =
   | { ok: true; data: T }

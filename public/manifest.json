@@ -28,10 +28,13 @@
     "storage",
     "alarms",
     "scripting",
-    "notifications"
+    "notifications",
+    "downloads",
+    "offscreen"
   ],
   "host_permissions": [
-    "*://*.1688.com/*"
+    "*://*.1688.com/*",
+    "*://*.alicdn.com/*"
   ],
   "optional_host_permissions": [
     "http://*/*",
