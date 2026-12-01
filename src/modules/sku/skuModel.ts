@@ -26,7 +26,7 @@ export interface ParsedSkuModel {
 }
 
 /** 从一段文本中截取以 start 开始、大括号平衡且忽略字符串内括号的最外层对象 */
-const extractBalancedObject = (text: string, start: number): string | null => {
+export const extractBalancedObject = (text: string, start: number): string | null => {
   if (text[start] !== '{') return null;
   let depth = 0;
   let inStr = false;

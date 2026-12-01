@@ -8,7 +8,7 @@
 个人自用 Chrome 扩展（Manifest V3），三大模块：
 
 - **模块 A（揽收超时自动理赔）**：扫描揽收超时订单 → 自动申请理赔。2026-11-15 真实订单已出现（本机 Edge 另一买家账号，见 `docs/1688_PAGES.md` §7）：live 发现/探测/结果回读已适配；本期真实提交一律不执行（LiveClaimExecutor 只读探测映射 `needs_human`）。端到端干跑已验证（2026-11-16）：发现 1 笔 → 去重入队 → 只读探测 `has_record` → `needs_human` → 结果回读 → `resultStatus=rejected`；重扫不重复入队。
-- **模块 B（SKU 变化监控）**：完整交付的核心功能。全量 SKU 新增/删除/规格/属性/库存/价格变化监控，快照 diff，桌面+Webhook 通知。
+- **模块 B（商品监控，2026-12-01 升级；保留 SKU 兼容）**：用户可见改为「商品监控」，保留全量 SKU 新增/删除/规格/属性/库存/价格变化监控，快照 diff，桌面+Webhook 通知；新增商品级**一件代发承诺发货时间**监控。`src/modules/sku/shipping.ts` 解析 `shippingServices.fields.deliveryLimitText`/`deliveryLimitTimeModel`/`freightInfo`/`buyerProtectionModel` + `consign`；raw+null；known→known + known↔unknown；不做 `WORSENED`；`expectSendHour` 不告警；不把预估送达/24h/48h揽收率/综合履约率混入；不做实际订单发货时效；不改 DB store/`sku.scan`/`skuNotify` key；`Sku*→Product*` 只 alias；`SETTINGS_SCHEMA_VERSION=4` 补 shipping 默认。详见 `docs/SHIPPING_TIMELINESS.md` §0 和 `docs/development/PRODUCT_MONITORING_PLAN.md` §13。
 - **模块 D（1688 商品导入工作台，2026-11-15 新增，v0.4.0）**：商品页一键采集 → 工作台预览（ingest）→ 确认卡片 → 入库（execute）。增量功能，不改动既有模块。**端到端已真实验证（2026-11-15，调试实例 127.0.0.1:8081，见 `docs/IMPORT_1688.md`「端到端验证」）**；v0.4.0 增加重复导入防护（by-offer 检查 + 卡片已存在横幅/更新-新建单选 + execute `mode`/`allow_duplicate`），工作台侧契约已交付，实现待升级（见 `docs/IMPORT_1688.md`「重复导入防护」）。
 - **模块 C（HTML 采集）**：仅预留模块边界，不实现推送，不假设用户自建网站 API。
 - **模块 E（商品智能搜集，2026-11-29 新增）**：独立入口，含「地区礼品搜集」（GBK 关键词「礼品」+ 原生地区/起订量筛选 → 详情核验地区/MOQ/单件价/运费 → `单件价+运费 < 4` 严格筛选，每批最多 20 件，历史批次互不覆盖）与「图片找货」（原生以图搜款 + 原生一件代发筛选 → 无限滚动去重最多 100 件 → 四级严格排序；只保留最近一次完整结果）。共用底层后台标签/队列/存储/通知，不与理赔/SKU 业务逻辑混在一起。详见 `docs/COLLECT.md` 与 `docs/1688_PAGES.md` §8。

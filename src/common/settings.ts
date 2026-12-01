@@ -4,7 +4,7 @@ import { DEFAULT_SETTINGS, type AppSettings, type LogLevel } from './types';
 
 const KEY = 'settings';
 
-export const SETTINGS_SCHEMA_VERSION = 3;
+export const SETTINGS_SCHEMA_VERSION = 4;
 
 const migrate = (raw: Partial<AppSettings> | undefined): AppSettings => {
   // v2 → v3：库存增加/减少类型已从变化模型中删除，清掉存量设置里的死键
@@ -19,7 +19,7 @@ const migrate = (raw: Partial<AppSettings> | undefined): AppSettings => {
     skuNotify: { ...DEFAULT_SETTINGS.skuNotify, ...(skuNotify as Partial<AppSettings['skuNotify']>) },
     schemaVersion: SETTINGS_SCHEMA_VERSION,
   };
-  // 未来 schema 升级写在这里：if (raw?.schemaVersion === 3) { ... }
+  // v3 → v4：商品级 shipping 通知规则；旧设置缺 key 时已由 DEFAULT_SKU_NOTIFY 补齐
   return merged;
 };
 

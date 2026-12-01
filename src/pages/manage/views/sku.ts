@@ -1,11 +1,11 @@
-// SKU 监控管理页
+// 商品监控管理页（保留 SKU 子区块；DB/message key 兼容）
 import {
   skuChangesList,
   skuSnapshotLatestValid,
   skuSnapshotList,
 } from '@/common/db';
 import { listSkuProducts } from '@/modules/sku/products';
-import { pauseSkuProduct, resumeSkuProduct, deleteSkuProduct, enqueueSkuScan, setSkuNotifyOverride } from '@/modules/sku/actions';
+import { pauseSkuProduct, resumeSkuProduct, deleteSkuProduct, enqueueSkuScan, setSkuNotifyOverride, setProductMonitoringScope } from '@/modules/sku/actions';
 import { CHANGE_TYPE_LABEL } from '@/modules/sku/compare';
 import { getSettings } from '@/common/settings';
 import { effectiveSkuNotify, isSkuNotifyCustomized } from '@/modules/sku/notifyRules';
@@ -21,6 +21,8 @@ const ruleSummary = (rules: SkuNotifySettings): string => {
   if (rules.lowStock) on.push(`低库存（≤${rules.lowStockThreshold}件）`);
   if (rules.specChanged) on.push('规格变化');
   if (rules.priceChanged) on.push('价格变化');
+  if (rules.shippingTimeliness && rules.shippingPromiseChanged) on.push('承诺发货时间变化');
+  if (rules.shippingTimeliness && rules.lateShipProtectionChanged) on.push('晚发保障');
   return on.length ? on.join(' / ') : '全部静音';
 };
 
@@ -46,6 +48,22 @@ const renderNotifySection = (p: ListedProduct, effective: SkuNotifySettings, cus
         </label>
         <label class="checkbox"><input class="ov" data-k="specChanged" type="checkbox" ${effective.specChanged ? 'checked' : ''} /> 规格变化</label>
         <label class="checkbox"><input class="ov" data-k="priceChanged" type="checkbox" ${effective.priceChanged ? 'checked' : ''} /> 价格变化</label>
+        <hr />
+        <strong>监控范围（记录，与通知分开）</strong>
+        <label class="checkbox"><input class="scope" data-k="sku" type="checkbox" ${p.monitoringScope?.sku !== false ? 'checked' : ''} /> SKU 监控</label>
+        <label class="checkbox"><input class="scope" data-k="shippingTimeliness" type="checkbox" ${p.monitoringScope?.shippingTimeliness !== false ? 'checked' : ''} /> 发货时效记录</label>
+        <label class="checkbox"><input class="scope" data-k="onePieceDropshippingOnly" type="checkbox" ${p.monitoringScope?.onePieceDropshippingOnly === true ? 'checked' : ''} /> 仅一件代发提醒 shipping</label>
+        <hr />
+        <label class="checkbox"><input class="ov" data-k="shippingTimeliness" type="checkbox" ${effective.shippingTimeliness ? 'checked' : ''} /> 发货时效总开关</label>
+        <label class="checkbox"><input class="ov" data-k="shippingPromiseChanged" type="checkbox" ${effective.shippingPromiseChanged ? 'checked' : ''} /> 承诺发货时间变化</label>
+        <label class="checkbox"><input class="ov" data-k="shippingPromiseAdded" type="checkbox" ${effective.shippingPromiseAdded ? 'checked' : ''} /> 承诺发货时间可见/unknown→known</label>
+        <label class="checkbox"><input class="ov" data-k="shippingPromiseRemoved" type="checkbox" ${effective.shippingPromiseRemoved ? 'checked' : ''} /> 承诺发货时间不可见/known→unknown</label>
+        <label class="checkbox"><input class="ov" data-k="shippingPromiseHoursChanged" type="checkbox" ${effective.shippingPromiseHoursChanged ? 'checked' : ''} /> 承诺发货小时变化</label>
+        <label class="checkbox"><input class="ov" data-k="shippingPromiseDaysChanged" type="checkbox" ${effective.shippingPromiseDaysChanged ? 'checked' : ''} /> 承诺发货天数变化</label>
+        <label class="checkbox"><input class="ov" data-k="shippingTimeHiddenChanged" type="checkbox" ${effective.shippingTimeHiddenChanged ? 'checked' : ''} /> 发货时间展示变化</label>
+        <label class="checkbox"><input class="ov" data-k="shippingUnknownChanged" type="checkbox" ${effective.shippingUnknownChanged ? 'checked' : ''} /> 未知变化</label>
+        <label class="checkbox"><input class="ov" data-k="lateShipProtectionChanged" type="checkbox" ${effective.lateShipProtectionChanged ? 'checked' : ''} /> 晚发保障变化</label>
+        <label class="checkbox"><input class="ov" data-k="onePieceDropshippingChanged" type="checkbox" ${effective.onePieceDropshippingChanged ? 'checked' : ''} /> 一件代发变化</label>
         <div class="row" style="margin-top:8px">
           <button class="btn btn--primary btn--small" data-act="notify-save">保存覆盖</button>
           <button class="btn btn--small" data-act="notify-cancel">取消</button>
@@ -56,16 +74,35 @@ const renderNotifySection = (p: ListedProduct, effective: SkuNotifySettings, cus
 interface ListedProduct extends SkuProduct {
   lastValidSkuCount: number | null;
   lastValidScanAt: number | null;
+  lastValidShippingPromise: string | null;
+  lastValidShippingStatus: string;
+  lastValidOnePieceDropshipping: boolean | null;
+  lastValidLateShipProtection: string | null;
 }
+
+const onePieceText = (v: boolean | null): string => v === true ? '一件代发' : v === false ? '非一件代发' : '未知';
+const protectionSummary = (snap: SkuSnapshot | undefined): string => {
+  const list = snap?.shipping?.lateShipProtection ?? [];
+  if (list.length === 0) return '—';
+  return list.map((p) => p.serviceName ?? p.serviceCode ?? '未知').join(', ');
+};
 
 const renderDetail = (p: ListedProduct, snap: SkuSnapshot | undefined, changes: SkuChange[], snapshots: SkuSnapshot[], notifySectionHtml: string): string => `
   <div class="detail-panel" data-detail="${esc(p.id)}">
     ${notifySectionHtml}
-    <div class="row" style="margin-bottom:8px">
-      <strong>当前 SKU 状态</strong>
-      <span class="spacer"></span>
-      <span class="hint">最近有效扫描：${snap ? esc(fmtTime(snap.scannedAt)) : '无'} · 基准：${p.baselineEstablished ? '已建立' : '未建立（首次有效扫描后建立）'}</span>
-    </div>
+    <h2 style="margin-top:12px">承诺发货时间（商品级）</h2>
+    ${snap?.shipping ? `
+      <div class="sku-table-wrap"><table><tbody>
+        <tr><td>一件代发</td><td>${onePieceText(snap.shipping.isOnePieceDropshipping)}</td><td>1件起批</td><td>${snap.shipping.moqOne === true ? '是' : snap.shipping.moqOne === false ? '否' : '未知'}</td></tr>
+        <tr><td>承诺发货时间</td><td colspan="3">${esc(snap.shipping.promiseRawText ?? (snap.shipping.hideDeliveryTime === true ? '未展示' : '未知'))}</td></tr>
+        <tr><td>结构化</td><td>hours=${snap.shipping.promiseHours ?? '—'} / days=${snap.shipping.promiseDays ?? '—'}</td><td>limitTimeDay=${snap.shipping.limitTimeDay ?? '—'} / freight=${snap.shipping.freightDeliveryLimit ?? '—'}</td><td>${esc(snap.shipping.promiseType ?? 'unknown')}</td></tr>
+        <tr><td>晚发保障</td><td colspan="3">${esc(protectionSummary(snap))}</td></tr>
+        <tr><td>展示状态</td><td>hideDeliveryTime=${String(snap.shipping.hideDeliveryTime ?? 'unknown')}</td><td>isShowLogistics=${String(snap.shipping.isShowLogistics ?? 'unknown')}</td><td>${esc(snap.shippingStatus ?? 'not_collected')}</td></tr>
+        <tr><td>来源</td><td colspan="3" class="hint">${esc(snap.shipping.sourcePath ?? '—')}</td></tr>
+      </tbody></table></div>
+    ` : '<p class="hint">未读到 shippingServices；状态=unknown/not_collected，不当 0。</p>'}
+    <h2 style="margin-top:12px">当前 SKU 状态</h2>
+    <div class="row" style="margin-bottom:8px"><span class="spacer"></span><span class="hint">最近有效扫描：${snap ? esc(fmtTime(snap.scannedAt)) : '无'} · 基准：${p.baselineEstablished ? '已建立' : '未建立（首次有效扫描后建立）'}</span></div>
     ${snap ? `
       <div class="sku-table-wrap">
         <table>
@@ -102,9 +139,9 @@ export const renderSku = async (container: HTMLElement): Promise<void> => {
   const render = async () => {
     const products = (await listSkuProducts()) as ListedProduct[];
     container.innerHTML = `
-      <h1 class="page-title">SKU 监控</h1>
-      <div class="page-sub">监控 SKU 上架/下架/规格/售罄/补货/低库存；普通库存数量增减不记录、不通知；首次扫描只建基准，第二次有效扫描起比较并按通知规则通知。</div>
-      <div class="info-box">添加商品：打开 1688 商品详情页 → 点击浏览器工具栏的「1688 智能助手」图标 →「添加监控」。</div>
+      <h1 class="page-title">商品监控</h1>
+      <div class="page-sub">商品级 + SKU 级监控：SKU 上架/下架/规格/售罄/补货/低库存/价格 + 一件代发承诺发货时间；普通库存数量增减不记录、不通知；首次扫描只建基准，第二次有效扫描起比较并按通知规则通知。</div>
+      <div class="info-box">添加商品：打开 1688 商品详情页 → 点击浏览器工具栏的「1688 智能助手」图标 →「添加商品监控」。</div>
       <div class="card">
         <div class="row" style="margin-bottom:10px">
           <strong>监控列表（${products.length}）</strong>
@@ -114,13 +151,15 @@ export const renderSku = async (container: HTMLElement): Promise<void> => {
         </div>
         ${products.length === 0 ? '<p class="hint">暂无监控商品。</p>' : `
         <table>
-          <thead><tr><th>商品</th><th>状态</th><th>最近扫描</th><th>库存 SKU 数</th><th>连续失败</th><th>通知</th><th>操作</th></tr></thead>
+          <thead><tr><th>商品</th><th>状态</th><th>最近扫描</th><th>库存 SKU 数</th><th>一件代发</th><th>承诺发货时间</th><th>连续失败</th><th>通知</th><th>操作</th></tr></thead>
           <tbody>
             ${products.map((p) => `<tr data-row="${esc(p.id)}">
               <td><div class="row"><img class="img-thumb" src="${esc(p.image ?? '')}" referrerpolicy="no-referrer" onerror="this.style.visibility='hidden'" /><div><div><a class="sku-name-link" href="${esc(p.url)}" target="_blank" rel="noreferrer" title="在新标签页打开商品详情页">${esc(p.title)}</a></div><div class="hint mono">${esc(p.offerId)}</div></div></div></td>
               <td>${p.status === 'active' ? '<span class="badge badge--ok">监控中</span>' : `<span class="badge badge--warn">${p.autoPaused ? '自动暂停' : '已暂停'}</span>`}</td>
               <td>${fmtTime(p.lastScanAt)}</td>
               <td>${p.lastValidSkuCount ?? '—'}</td>
+              <td>${onePieceText(p.lastValidOnePieceDropshipping)}</td>
+              <td>${esc(p.lastValidShippingPromise ?? (p.lastValidShippingStatus === 'hidden' ? '未展示' : '未知'))}${p.lastValidLateShipProtection ? `<div class="hint">${esc(p.lastValidLateShipProtection)}</div>` : ''}</td>
               <td>${p.consecutiveFailures > 0 ? `<span class="badge badge--err">${p.consecutiveFailures}</span>` : '0'}</td>
               <td class="notify-cell">${isSkuNotifyCustomized(p) ? '<span class="badge badge--warn">自定义</span>' : '<span class="badge badge--ok">全局</span>'}</td>
               <td>
@@ -132,7 +171,7 @@ export const renderSku = async (container: HTMLElement): Promise<void> => {
                 </div>
               </td>
             </tr>
-            <tr class="detail-row" data-detail-row="${esc(p.id)}" hidden><td colspan="7"><div class="detail-slot"></div></td></tr>`).join('')}
+            <tr class="detail-row" data-detail-row="${esc(p.id)}" hidden><td colspan="9"><div class="detail-slot"></div></td></tr>`).join('')}
           </tbody>
         </table>`}
       </div>`;
@@ -205,10 +244,28 @@ export const renderSku = async (container: HTMLElement): Promise<void> => {
                   lowStockThreshold: Number.isFinite(th) ? Math.max(1, Math.min(9999, th)) : 5,
                   specChanged: ov('specChanged'),
                   priceChanged: ov('priceChanged'),
+                  shippingTimeliness: ov('shippingTimeliness'),
+                  shippingPromiseChanged: ov('shippingPromiseChanged'),
+                  shippingPromiseAdded: ov('shippingPromiseAdded'),
+                  shippingPromiseRemoved: ov('shippingPromiseRemoved'),
+                  shippingPromiseHoursChanged: ov('shippingPromiseHoursChanged'),
+                  shippingPromiseDaysChanged: ov('shippingPromiseDaysChanged'),
+                  shippingTimeHiddenChanged: ov('shippingTimeHiddenChanged'),
+                  shippingUnknownChanged: ov('shippingUnknownChanged'),
+                  lateShipProtectionChanged: ov('lateShipProtectionChanged'),
+                  onePieceDropshippingChanged: ov('onePieceDropshippingChanged'),
                 };
                 const updated = await setSkuNotifyOverride(id, override);
                 if (!updated) { toast('商品不存在'); return; }
                 product.skuNotify = updated.skuNotify;
+                // 监控范围（记录）与通知规则分开保存
+                const scopeQ = <T extends HTMLInputElement>(k: string) => slot.querySelector<T>(`.scope[data-k="${k}"]`)!.checked;
+                const updatedScope = await setProductMonitoringScope(id, {
+                  sku: scopeQ('sku'),
+                  shippingTimeliness: scopeQ('shippingTimeliness'),
+                  onePieceDropshippingOnly: scopeQ('onePieceDropshippingOnly'),
+                });
+                if (updatedScope) product.monitoringScope = updatedScope.monitoringScope;
                 toast('已保存本商品通知规则');
                 updateNotifyBadge(id, true);
                 await fillDetail();

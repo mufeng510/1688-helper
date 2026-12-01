@@ -1,7 +1,7 @@
 # 设计开发计划：SKU 监控 → 商品监控（SKU + 一件代发承诺发货时间）
 
 日期：2026-12-01
-状态：**设计/开发计划，不实施代码**
+状态：**MVP 实施中 / 已实施核心增量**（2026-12-01）
 范围：把现有模块 B「SKU 监控」改造成「**商品监控**」；保留全部现有 SKU 功能；新增**一件代发商家承诺发货时间**监控。
 研究依据：`docs/SHIPPING_TIMELINESS.md`（尤其 §0 聚焦范围）、`docs/1688_PAGES.md`、`docs/TECH_RESEARCH.md`、`docs/PLAN.md`、`taskbook.md`、`Agent.md`。
 

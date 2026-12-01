@@ -70,8 +70,8 @@ export const renderSettings = async (container: HTMLElement): Promise<void> => {
     </div>
 
     <div class="card">
-      <h2>SKU 通知规则</h2>
-      <p class="hint">桌面通知与 Webhook 共用下面的选择；静音的场景仍会记录到「SKU 监控 → 详情 → 历史变化」，只是不发送。每商品可在「SKU 监控 → 详情」里单独覆盖。</p>
+      <h2>商品通知规则</h2>
+      <p class="hint">桌面通知与 Webhook 共用下面的选择；静音的场景仍会记录到「商品监控 → 详情 → 历史变化」，只是不发送。每商品可在「商品监控 → 详情」里单独覆盖。</p>
       <label class="checkbox"><input id="skAdded" type="checkbox" ${settings.skuNotify.added ? 'checked' : ''} /> 新增 SKU（上架）</label>
       <label class="checkbox"><input id="skRemoved" type="checkbox" ${settings.skuNotify.removed ? 'checked' : ''} /> 删除 SKU（下架）</label>
       <label class="checkbox"><input id="skStockOut" type="checkbox" ${settings.skuNotify.stockOut ? 'checked' : ''} /> 库存归零（有货变无货）</label>
@@ -82,6 +82,17 @@ export const renderSettings = async (container: HTMLElement): Promise<void> => {
       </label>
       <label class="checkbox"><input id="skSpec" type="checkbox" ${settings.skuNotify.specChanged ? 'checked' : ''} /> 规格变化</label>
       <label class="checkbox"><input id="skPrice" type="checkbox" ${settings.skuNotify.priceChanged ? 'checked' : ''} /> 价格变化（仅记录，不通知推荐静音）</label>
+      <hr />
+      <label class="checkbox"><input id="skShipping" type="checkbox" ${settings.skuNotify.shippingTimeliness ? 'checked' : ''} /> 发货时效总开关</label>
+      <label class="checkbox"><input id="skShippingPromise" type="checkbox" ${settings.skuNotify.shippingPromiseChanged ? 'checked' : ''} /> 承诺发货时间变化</label>
+      <label class="checkbox"><input id="skShippingAdded" type="checkbox" ${settings.skuNotify.shippingPromiseAdded ? 'checked' : ''} /> 承诺发货时间可见/unknown→known</label>
+      <label class="checkbox"><input id="skShippingRemoved" type="checkbox" ${settings.skuNotify.shippingPromiseRemoved ? 'checked' : ''} /> 承诺发货时间不可见/known→unknown</label>
+      <label class="checkbox"><input id="skShippingHours" type="checkbox" ${settings.skuNotify.shippingPromiseHoursChanged ? 'checked' : ''} /> 承诺发货小时变化</label>
+      <label class="checkbox"><input id="skShippingDays" type="checkbox" ${settings.skuNotify.shippingPromiseDaysChanged ? 'checked' : ''} /> 承诺发货天数变化</label>
+      <label class="checkbox"><input id="skShippingHidden" type="checkbox" ${settings.skuNotify.shippingTimeHiddenChanged ? 'checked' : ''} /> 发货时间展示变化</label>
+      <label class="checkbox"><input id="skShippingUnknown" type="checkbox" ${settings.skuNotify.shippingUnknownChanged ? 'checked' : ''} /> 未知变化</label>
+      <label class="checkbox"><input id="skLateShip" type="checkbox" ${settings.skuNotify.lateShipProtectionChanged ? 'checked' : ''} /> 晚发保障变化</label>
+      <label class="checkbox"><input id="skOnePiece" type="checkbox" ${settings.skuNotify.onePieceDropshippingChanged ? 'checked' : ''} /> 一件代发变化</label>
       <div class="row" style="margin-top:8px">
         <button id="skResetBtn" class="btn">恢复默认通知规则</button>
         <span id="skRuleSummary" class="hint"></span>
@@ -91,7 +102,7 @@ export const renderSettings = async (container: HTMLElement): Promise<void> => {
     <div class="card">
       <h2>桌面通知</h2>
       <label class="checkbox"><input id="dtEnabled" type="checkbox" ${settings.desktopNotify.enabled ? 'checked' : ''} /> 启用 Chrome 桌面通知</label>
-      <label class="checkbox"><input id="dtSku" type="checkbox" ${settings.desktopNotify.skuChanges ? 'checked' : ''} /> SKU 变化汇总通知（每商品每轮一条）</label>
+      <label class="checkbox"><input id="dtSku" type="checkbox" ${settings.desktopNotify.skuChanges ? 'checked' : ''} /> 商品变化汇总通知（每商品每轮一条）</label>
       <label class="checkbox"><input id="dtClaim" type="checkbox" ${settings.desktopNotify.claimBatch ? 'checked' : ''} /> 理赔批次结果汇总通知</label>
       <label class="checkbox"><input id="dtExc" type="checkbox" ${settings.desktopNotify.exceptions ? 'checked' : ''} /> 异常通知（登录失效 / 风控 / 连续失败暂停 / Webhook 失败）</label>
     </div>
@@ -235,11 +246,12 @@ export const renderSettings = async (container: HTMLElement): Promise<void> => {
     if ($<HTMLInputElement>('#skLowStock').checked) on.push(`低库存（≤${$<HTMLInputElement>('#skLowStockThreshold').value || 5}件）`);
     if ($<HTMLInputElement>('#skSpec').checked) on.push('规格变化');
     if ($<HTMLInputElement>('#skPrice').checked) on.push('价格变化');
-    return on.length ? `当前生效：桌面+Webhook 仅发送 ${on.join(' / ')}` : '当前已全部静音（桌面和 Webhook 都不会发送 SKU 通知）';
+    if ($<HTMLInputElement>('#skShipping').checked && $<HTMLInputElement>('#skShippingPromise').checked) on.push('承诺发货时间');
+    return on.length ? `当前生效：桌面+Webhook 仅发送 ${on.join(' / ')}` : '当前已全部静音（桌面和 Webhook 都不会发送商品通知）';
   };
   const skSummary = $('#skRuleSummary');
   const syncSkSummary = () => { skSummary.textContent = skLabel(); };
-  for (const id of ['skAdded','skRemoved','skStockOut','skStockRestored','skLowStock','skLowStockThreshold','skSpec','skPrice']) {
+  for (const id of ['skAdded','skRemoved','skStockOut','skStockRestored','skLowStock','skLowStockThreshold','skSpec','skPrice','skShipping','skShippingPromise','skShippingAdded','skShippingRemoved','skShippingHours','skShippingDays','skShippingHidden','skShippingUnknown','skLateShip','skOnePiece']) {
     $(`#${id}`).addEventListener('change', syncSkSummary);
   }
   syncSkSummary();
@@ -292,6 +304,16 @@ export const renderSettings = async (container: HTMLElement): Promise<void> => {
         })(),
         specChanged: $<HTMLInputElement>('#skSpec').checked,
         priceChanged: $<HTMLInputElement>('#skPrice').checked,
+        shippingTimeliness: $<HTMLInputElement>('#skShipping').checked,
+        shippingPromiseChanged: $<HTMLInputElement>('#skShippingPromise').checked,
+        shippingPromiseAdded: $<HTMLInputElement>('#skShippingAdded').checked,
+        shippingPromiseRemoved: $<HTMLInputElement>('#skShippingRemoved').checked,
+        shippingPromiseHoursChanged: $<HTMLInputElement>('#skShippingHours').checked,
+        shippingPromiseDaysChanged: $<HTMLInputElement>('#skShippingDays').checked,
+        shippingTimeHiddenChanged: $<HTMLInputElement>('#skShippingHidden').checked,
+        shippingUnknownChanged: $<HTMLInputElement>('#skShippingUnknown').checked,
+        lateShipProtectionChanged: $<HTMLInputElement>('#skLateShip').checked,
+        onePieceDropshippingChanged: $<HTMLInputElement>('#skOnePiece').checked,
       },
       logLevel: $<HTMLSelectElement>('#logLevel').value as typeof settings.logLevel,
     });

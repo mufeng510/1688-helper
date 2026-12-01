@@ -51,7 +51,7 @@ export const enqueueSkuScan = async (productId: string): Promise<void> => {
   await enqueue({ type: 'sku.scan', payload: { productId }, dedupeKey: `sku.scan:${productId}` });
 };
 
-/** 设置/清除商品级通知规则覆盖。override 为完整快照（10 个键）或 undefined（恢复跟随全局） */
+/** 设置/清除商品级通知规则覆盖。override 为 partial 快照或 undefined（恢复跟随全局） */
 export const setSkuNotifyOverride = async (
   productId: string,
   override: SkuNotifyOverride | undefined,
@@ -61,5 +61,22 @@ export const setSkuNotifyOverride = async (
   const next: SkuProduct = { ...p, skuNotify: override, updatedAt: Date.now() };
   await skuProductsPut(next);
   await log.info(override ? '商品已切换为自定义通知规则' : '商品已恢复跟随全局通知规则', { productId, title: p.title });
+  return next;
+};
+
+/** 设置商品级监控范围（与通知规则分开；旧数据缺失按全部监控） */
+export const setProductMonitoringScope = async (
+  productId: string,
+  scope: Partial<NonNullable<SkuProduct['monitoringScope']>>,
+): Promise<SkuProduct | null> => {
+  const p = await skuProductsGet(productId);
+  if (!p) return null;
+  const next: SkuProduct = {
+    ...p,
+    monitoringScope: { ...(p.monitoringScope ?? {}), ...scope },
+    updatedAt: Date.now(),
+  };
+  await skuProductsPut(next);
+  await log.info('商品监控范围已更新', { productId, title: p.title, scope: next.monitoringScope });
   return next;
 };

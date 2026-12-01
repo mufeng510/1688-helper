@@ -1,9 +1,10 @@
 // 共享类型定义（SW / admin 页 / inject 脚本共用）
 import type { DownloadImagesPayload } from '@/modules/downloadImages/pure';
 
-// ---------- SKU 监控 ----------
+// ---------- 商品监控（保留 Sku* 兼容名；增量扩展） ----------
 
-export type SkuProductStatus = 'active' | 'paused';
+export type ProductStatus = 'active' | 'paused';
+export type SkuProductStatus = ProductStatus;
 
 export interface SkuProduct {
   id: string;
@@ -25,7 +26,18 @@ export interface SkuProduct {
   updatedAt: number;
   /** 通知规则覆盖：不填=跟随全局；填了的字段覆盖全局（进入自定义时会快照全局当前值，见 notifyRules.ts） */
   skuNotify?: Partial<SkuNotifySettings>;
+  /** 商品级监控范围；旧数据缺失时按全部监控 */
+  monitoringScope?: {
+    sku?: boolean;
+    shippingTimeliness?: boolean;
+    /** 默认 false：所有商品都提醒 shipping；可单独限制只对一件代发提醒 */
+    onePieceDropshippingOnly?: boolean;
+  };
 }
+
+/** 商品监控别名；DB store/message key 暂保留 sku* 兼容 */
+export type Product = SkuProduct;
+export type ProductStatusAlias = ProductStatus;
 
 export interface SkuNotifySettings {
   added: boolean;
@@ -37,7 +49,21 @@ export interface SkuNotifySettings {
   lowStockThreshold: number;
   specChanged: boolean;
   priceChanged: boolean;
+  // ---- 商品级发货时效（增量；旧设置缺失时补默认）----
+  /** 承诺发货时间变化总开关；历史照常记录，此 key 控制通知 */
+  shippingTimeliness: boolean;
+  shippingPromiseChanged: boolean;
+  shippingPromiseAdded: boolean;
+  shippingPromiseRemoved: boolean;
+  shippingPromiseHoursChanged: boolean;
+  shippingPromiseDaysChanged: boolean;
+  shippingTimeHiddenChanged: boolean;
+  shippingUnknownChanged: boolean;
+  lateShipProtectionChanged: boolean;
+  onePieceDropshippingChanged: boolean;
 }
+
+export type ProductNotifySettings = SkuNotifySettings;
 
 export const DEFAULT_SKU_NOTIFY: SkuNotifySettings = {
   added: true,
@@ -48,6 +74,17 @@ export const DEFAULT_SKU_NOTIFY: SkuNotifySettings = {
   lowStockThreshold: 5,
   specChanged: true,
   priceChanged: false,
+  // shipping：默认记录；通知可配置；known↔unknown 可通知但不当 worsened
+  shippingTimeliness: true,
+  shippingPromiseChanged: true,
+  shippingPromiseAdded: true,
+  shippingPromiseRemoved: true,
+  shippingPromiseHoursChanged: true,
+  shippingPromiseDaysChanged: true,
+  shippingTimeHiddenChanged: true,
+  shippingUnknownChanged: true,
+  lateShipProtectionChanged: true,
+  onePieceDropshippingChanged: true,
 };
 
 export interface SkuEntry {
@@ -65,6 +102,50 @@ export interface SkuEntry {
   inStock: boolean;
 }
 
+export interface LateShipProtection {
+  serviceCode?: string;
+  serviceName?: string;
+  agreeDeliveryHours?: number | null;
+  deliveryDays?: string | null;
+  selectedStartQuantity?: number | null;
+  selected?: boolean | null;
+  raw?: unknown;
+}
+
+/** 商品页公开的一件代发/承诺发货时间；unknown=null；raw 保留原文 */
+export interface OnePieceShippingPromise {
+  // 一件代发判定（与发货时间分开）
+  isOnePieceDropshipping: boolean | null;
+  moqOne: boolean | null;
+  consignPlatforms?: string[];
+
+  // 承诺发货时间
+  promiseRawText?: string;
+  promiseHours?: number | null;
+  promiseDays?: number | null;
+  promiseUnit?: 'hour' | 'day' | 'unknown';
+  promiseType?: 'stock' | 'presale' | 'custom' | 'unknown';
+  hideDeliveryTime?: boolean | null;
+  isShowLogistics?: boolean | null;
+  limitTimeDesc?: string;
+  limitTimeDay?: number | null;
+  freightDeliveryLimit?: number | null;
+
+  // 保障服务（与 promiseHours/promiseDays 分开）
+  lateShipProtection?: LateShipProtection[];
+
+  // 地址相关预估；不是承诺发货时间
+  deliveryEstimateRawText?: string;
+  location?: string;
+
+  // 证据
+  sources?: Array<{ path: string; raw?: string; value?: unknown }>;
+  sourcePath?: string;
+  capturedAt: number;
+}
+
+export type ShippingStatus = 'known' | 'unknown' | 'hidden' | 'not_one_piece' | 'not_collected';
+
 export interface SkuSnapshot {
   id: string;
   productId: string;
@@ -74,7 +155,12 @@ export interface SkuSnapshot {
   valid: boolean;
   skus: SkuEntry[];
   error?: string;
+  /** 商品级发货时效；旧快照缺失=unknown/not_collected */
+  shipping?: OnePieceShippingPromise;
+  shippingStatus?: ShippingStatus;
 }
+
+export type ProductSnapshot = SkuSnapshot;
 
 export type SkuChangeType =
   | 'SKU_ADDED'
@@ -85,6 +171,19 @@ export type SkuChangeType =
   | 'STOCK_LOW'
   | 'PRICE_CHANGED';
 
+export type ShippingChangeType =
+  | 'ONE_PIECE_DROPSHIPPING_CHANGED'
+  | 'ONE_PIECE_DROPSHIPPING_UNKNOWN_CHANGED'
+  | 'SHIPPING_PROMISE_CHANGED'
+  | 'SHIPPING_PROMISE_ADDED'
+  | 'SHIPPING_PROMISE_REMOVED'
+  | 'SHIPPING_PROMISE_HOURS_CHANGED'
+  | 'SHIPPING_PROMISE_DAYS_CHANGED'
+  | 'SHIPPING_TIME_HIDDEN_CHANGED'
+  | 'LATE_SHIP_PROTECTION_CHANGED';
+
+export type ProductChangeType = SkuChangeType | ShippingChangeType;
+
 export interface SkuChange {
   id: string;
   productId: string;
@@ -92,11 +191,16 @@ export interface SkuChange {
   productTitle: string;
   skuKey: string;
   skuName: string;
-  type: SkuChangeType;
+  type: ProductChangeType;
   before?: Partial<SkuEntry>;
   after?: Partial<SkuEntry>;
+  /** shipping before/after；不强制塞进 SkuEntry */
+  shippingBefore?: OnePieceShippingPromise;
+  shippingAfter?: OnePieceShippingPromise;
   detectedAt: number;
 }
+
+export type ProductChange = SkuChange;
 
 export interface InjectedSkuScanResult {
   ok: boolean;
@@ -109,8 +213,18 @@ export interface InjectedSkuScanResult {
   image?: string;
   priceRangeText?: string;
   soldText?: string;
-  /** 内联 skuModel 所在脚本文本（优先数据源） */
+  /** 内联 skuModel 所在脚本文本（优先数据源；同一脚本含 shippingServices/consign） */
   scriptText?: string;
+  /** 一件代发信号；与 MOQ=1 / shipping promise 分开 */
+  onePieceDropshippingSignals?: {
+    pageOnePieceText?: boolean;
+    pageOnePieceNotSupported?: boolean;
+    consignBlock?: boolean;
+    offerTags1988226?: boolean | null;
+    consignPlatforms?: string[];
+  };
+  /** 预估送达 raw；不是承诺发货时间；当前不用于 shipping diff */
+  deliveryEstimateRawText?: string;
   model?: {
     props: Array<{ fid?: number; prop: string; values: Array<{ name: string; imageUrl?: string }> }>;
     skuMap: Record<string, InjectedSkuMapEntry>;
@@ -274,7 +388,7 @@ export interface AppSettings {
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
-  schemaVersion: 1,
+  schemaVersion: 4,
   skuScanIntervalMinutes: 60,
   claimScanIntervalMinutes: 30,
   claimScanEnabled: true,

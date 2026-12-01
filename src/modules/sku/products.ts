@@ -57,6 +57,10 @@ export const listSkuProducts = async () => {
         ...p,
         lastValidSkuCount: latest?.skus.length ?? null,
         lastValidScanAt: latest?.scannedAt ?? null,
+        lastValidShippingPromise: latest?.shipping?.promiseRawText ?? null,
+        lastValidShippingStatus: latest?.shippingStatus ?? 'not_collected',
+        lastValidOnePieceDropshipping: latest?.shipping?.isOnePieceDropshipping ?? null,
+        lastValidLateShipProtection: latest?.shipping?.lateShipProtection?.map((p) => p.serviceName ?? p.serviceCode).filter(Boolean).join(', ') ?? null,
       };
     }),
   );

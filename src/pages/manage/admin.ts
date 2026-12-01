@@ -10,7 +10,7 @@ import { renderData } from './views/data';
 
 const NAV = [
   { id: 'overview', label: '总览', render: renderOverview },
-  { id: 'sku', label: 'SKU 监控', render: renderSku },
+  { id: 'sku', label: '商品监控', render: renderSku },
   { id: 'collect', label: '商品智能搜集', render: renderCollect },
   { id: 'claim', label: '理赔管理', render: renderClaim },
   { id: 'tasks', label: '任务', render: renderTasks },

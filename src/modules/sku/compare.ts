@@ -2,7 +2,7 @@
 // 匹配优先级：skuId → specId → 规格属性串 hash 键。
 // 规格名称/属性变化优先识别为同一 SKU 的属性变化（SPEC_CHANGED），而不是 删除+新增。
 import type { NormalizedSku } from './skuModel';
-import type { SkuChange, SkuChangeType, SkuEntry } from '@/common/types';
+import type { ProductChangeType, SkuChange, SkuEntry } from '@/common/types';
 import { newId } from '@/common/id';
 
 const identityKey = (s: Pick<SkuEntry, 'skuId' | 'specId' | 'specAttrs'>): string =>
@@ -45,7 +45,7 @@ export const compareSnapshots = (
   const matchedBy: CompareResult['matchedBy'] =
     matchedKinds.size > 1 ? 'mixed' : ([...matchedKinds][0] as CompareResult['matchedBy']) ?? 'mixed';
 
-  const mk = (type: SkuChangeType, before: NormalizedSku | undefined, after: NormalizedSku | undefined, skuName: string): SkuChange => ({
+  const mk = (type: ProductChangeType, before: NormalizedSku | undefined, after: NormalizedSku | undefined, skuName: string): SkuChange => ({
     id: newId('chg'),
     productId: ctx.productId,
     offerId: ctx.offerId,
@@ -116,4 +116,14 @@ export const CHANGE_TYPE_LABEL: Record<string, string> = {
   PRICE_CHANGED: '价格变化',
   STOCK_INCREASED: '库存增加（旧版）',
   STOCK_DECREASED: '库存减少（旧版）',
+  // 商品级 shipping
+  ONE_PIECE_DROPSHIPPING_CHANGED: '一件代发变化',
+  ONE_PIECE_DROPSHIPPING_UNKNOWN_CHANGED: '一件代发未知变化',
+  SHIPPING_PROMISE_CHANGED: '承诺发货时间变化',
+  SHIPPING_PROMISE_ADDED: '承诺发货时间可见',
+  SHIPPING_PROMISE_REMOVED: '承诺发货时间不可见/未知',
+  SHIPPING_PROMISE_HOURS_CHANGED: '承诺发货小时变化',
+  SHIPPING_PROMISE_DAYS_CHANGED: '承诺发货天数变化',
+  SHIPPING_TIME_HIDDEN_CHANGED: '发货时间展示变化',
+  LATE_SHIP_PROTECTION_CHANGED: '晚发保障变化',
 };

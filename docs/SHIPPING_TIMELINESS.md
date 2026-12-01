@@ -92,7 +92,21 @@ interface OnePieceShippingPromise {
 5. **通知**：复用每商品每轮一条汇总 + dedupe；默认可先只记录不通知；unknown 不通知 worsened；风控/登录失效不产生变化。
 6. **真实履约**：如果目标是“卖家是否真的按时发货”，这已经超出“承诺发货时间变化监控”；需要订单级实际发货/物流数据，见 §4.2/§7.2。商品页承诺不能证明实际履约。
 
-### 0.6 官方背书与实际履约边界
+### 0.6 本项目实施状态（2026-12-01）
+
+已实施 MVP 增量，不改破坏现有 SKU：
+
+- `src/modules/sku/shipping.ts`：`parseShippingServicesFromScript` / `parseConsignFromScript` / `parseMoqOneFromScript` / `parseOnePieceDropshipping` / `normalizeOnePieceShippingPromise` / `compareOnePieceShippingPromise`；raw+null；known→known + known↔unknown；不做 `WORSENED`；`expectSendHour` 不告警。
+- `src/pages/inject/sku-collector.ts`：除 `scriptText` 外返回一件代发信号与预估送达 raw（不用于 shipping diff）。
+- `src/modules/sku/monitor.ts`：`scanSkuProduct` 增量产出 `shipping` + `shippingStatus`；shipping 与 SKU 完整性独立；`monitoringScope`；known↔unknown；`onePieceDropshippingOnly` 默认 false。
+- `src/common/types.ts`：`Product` alias；`ProductSnapshot/ProductChange/ProductChangeType/ProductNotifySettings`；`OnePieceShippingPromise`；optional 字段向后兼容；`SkuChange` 增加 `shippingBefore/shippingAfter`。
+- `src/common/settings.ts`：`SETTINGS_SCHEMA_VERSION=4`；shipping 通知默认；旧 key `skuNotify` 保留。
+- `notifyRules.ts` / `summary.ts` / `compare.ts`：shipping `CHANGE_NOTIFY_KEY`；master `shippingTimeliness`；每商品汇总；历史照常记录。
+- UI：SKU 监控→商品监控；admin label；popup；商品级 shipping 卡；商品列表；shipping history；全局 + 每商品通知；不改 DB store/message key。
+- 测试：`tests/shipping.test.ts`（11）；`tests/notify-rules.test.ts` 迁移 v1→v4；`npm run typecheck`、`npm test` 183/183、`npm run build` 通过。
+- 设计/计划：`docs/development/PRODUCT_MONITORING_PLAN.md`。
+
+### 0.7 官方背书与实际履约边界
 
 - 商品页“承诺发货时间”是卖家声明；平台可能提供“晚发必赔/48小时发货延必赔”等保障；**声明≠实际准时**。
 - 官方 wiki 说明未标注或模糊表述风险更高；“尽快发货”不是明确数值，不能解析成 0/24h。

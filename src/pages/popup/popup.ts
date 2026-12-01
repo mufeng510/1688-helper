@@ -98,7 +98,7 @@ const init = async () => {
   const parsed = url ? parseOfferUrl(url) : null;
   if (!tab?.id || !parsed) {
     render(`<p class="hint">当前不是 1688 商品详情页。</p>
-      <p class="hint">在商品详情页（detail.1688.com/offer/xxx.html）点击本扩展图标，即可一键添加监控。</p>`);
+      <p class="hint">在商品详情页（detail.1688.com/offer/xxx.html）点击本扩展图标，即可一键添加商品监控。</p>`);
     return;
   }
   render(`<div class="card"><div class="hint">正在读取商品信息…</div></div>`);
@@ -115,7 +115,7 @@ const init = async () => {
       ${info.image ? `<img class="card__img" src="${esc(info.image)}" alt="" referrerpolicy="no-referrer" />` : ''}
       <div class="card__title">${esc(info.title)}</div>
       <div class="card__meta">商品 ID：${esc(parsed.offerId)}</div>
-      <button id="addBtn" class="btn">添加监控</button>
+      <button id="addBtn" class="btn">添加商品监控</button>
       <button id="importBtn" class="btn btn--ghost">📥 导入 1688</button>
       <button id="downloadBtn" class="btn btn--ghost">下载铺货资料</button>
       <div id="status"></div>
@@ -132,7 +132,7 @@ const init = async () => {
         if (created) {
           await chrome.runtime.sendMessage({ type: 'sku.scanNow', productId: product.id });
         }
-        status.textContent = created ? '已添加！首次扫描建立基准快照（不发通知），第二次扫描起比较变化。' : '该商品已在监控列表中，未重复添加。';
+        status.textContent = created ? '已添加！首次扫描建立基准快照（不发通知），第二次扫描起比较 SKU + 发货时效变化。' : '该商品已在监控列表中，未重复添加。';
         status.className = 'status status--ok';
       } catch (err) {
         status.textContent = `添加失败：${err instanceof Error ? err.message : String(err)}`;

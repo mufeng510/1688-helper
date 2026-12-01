@@ -1,4 +1,4 @@
-// SKU 通知规则：compare 的低库存检测 + 全局/商品覆盖合并 + 设置迁移（v1→v2）。
+// 商品通知规则：SKU 低库存 + shipping + 全局/商品覆盖合并 + 设置迁移。
 import { describe, expect, it } from 'vitest';
 import 'fake-indexeddb/auto';
 import { compareSnapshots } from '@/modules/sku/compare';
@@ -87,14 +87,14 @@ describe('全局 + 商品覆盖 → 有效规则', () => {
   });
 });
 
-describe('settings 迁移 v1 → v3', () => {
-  it('老用户（无 skuNotify 的 v1 数据）自动补默认规则并升级到 v3', async () => {
+describe('settings 迁移 v1 → v4', () => {
+  it('老用户（无 skuNotify 的 v1 数据）自动补默认规则并升级到 v4', async () => {
     (globalThis as { __clearChromeStorage?: () => void }).__clearChromeStorage?.();
     await chrome.storage.local.set({
       settings: { schemaVersion: 1, skuScanIntervalMinutes: 120 },
     });
     const s = await getSettings();
-    expect(s.schemaVersion).toBe(3);
+    expect(s.schemaVersion).toBe(4);
     expect(s.skuNotify).toEqual(DEFAULT_SKU_NOTIFY);
     expect(s.skuScanIntervalMinutes).toBe(120);
   });
@@ -108,13 +108,14 @@ describe('settings 迁移 v1 → v3', () => {
     expect(s.skuNotify.specChanged).toBe(false); // 已存覆盖保留
     expect(s.skuNotify.lowStockThreshold).toBe(99);
     expect(s.skuNotify.added).toBe(true); // 其余字段取默认
-    expect(s.skuNotify).not.toHaveProperty('stockIncreased'); // v2→v3 死键被清理
+    expect(s.skuNotify).not.toHaveProperty('stockIncreased'); // v2→v3 死键被清理；v3→v4 补 shipping 默认
+    expect(s.skuNotify.shippingTimeliness).toBe(true);
     expect(s.skuNotify).not.toHaveProperty('stockDecreased');
   });
 });
 
 describe('默认规则内容', () => {
-  it('默认只开上架/下架/售罄/补货/低库存，其余静音', () => {
+  it('SKU 默认只开上架/下架/售罄/补货/低库存 + shipping 默认，价格静音', () => {
     expect(DEFAULT_SKU_NOTIFY).toMatchObject({
       added: true,
       removed: true,
@@ -124,6 +125,9 @@ describe('默认规则内容', () => {
       lowStockThreshold: 5,
       specChanged: true,
       priceChanged: false,
+      shippingTimeliness: true,
+      shippingPromiseChanged: true,
+      lateShipProtectionChanged: true,
     });
     expect(DEFAULT_SETTINGS.skuNotify).toEqual(DEFAULT_SKU_NOTIFY);
   });
