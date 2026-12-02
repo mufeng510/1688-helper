@@ -174,6 +174,7 @@ const promiseTypeOf = (text: string): OnePieceShippingPromise['promiseType'] => 
 
 export interface NormalizeShippingInput {
   shippingServices?: Record<string, unknown> | null;
+  promiseTextDom?: string;
   consignRaw?: unknown;
   signals?: OnePieceSignals;
   scriptText?: string;
@@ -194,6 +195,7 @@ export const normalizeOnePieceShippingPromise = (
     strOrUndef(fields.deliveryLimitText),
     strOrUndef(dlt.limitTimeDesc),
     strOrUndef(freightInfo.logisticsText),
+    input.promiseTextDom && /^承诺\d+(?:小时|天)发货|^\d+(?:小时|天)发货$/.test(input.promiseTextDom) ? input.promiseTextDom : undefined,
   ].filter(isPromiseText);
   let promiseRawText: string | undefined = candidates[0];
   let promiseSource: OnePieceShippingPromise['promiseSource'] = promiseRawText ? 'delivery_limit' : 'unknown';

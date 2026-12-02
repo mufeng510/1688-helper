@@ -103,7 +103,7 @@ interface OnePieceShippingPromise {
 - `src/common/settings.ts`：`SETTINGS_SCHEMA_VERSION=4`；shipping 通知默认；旧 key `skuNotify` 保留。
 - `notifyRules.ts` / `summary.ts` / `compare.ts`：shipping `CHANGE_NOTIFY_KEY`；master `shippingTimeliness`；每商品汇总；历史照常记录。
 - UI：SKU 监控→商品监控；admin label；popup；商品级 shipping 卡；商品列表；shipping history；全局 + 每商品通知；不改 DB store/message key。
-- 测试：`tests/shipping.test.ts`（14）；`tests/notify-rules.test.ts` 迁移 v1→v4；`npm run typecheck`、`npm test` 186/186、`npm run build` 通过。
+- 测试：`tests/shipping.test.ts`（15）；`tests/notify-rules.test.ts` 迁移 v1→v4；`npm run typecheck`、`npm test` 187/187、`npm run build` 通过。
 - 设计/计划：`docs/development/PRODUCT_MONITORING_PLAN.md`。
 
 ### 0.7 官方背书与实际履约边界

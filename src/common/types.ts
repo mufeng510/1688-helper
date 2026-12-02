@@ -215,6 +215,8 @@ export interface InjectedSkuScanResult {
   /** 内联 skuModel 所在脚本文本（优先数据源；同一脚本含 shippingServices/consign） */
   scriptText?: string;
   /** 一件代发信号；与 MOQ=1 / shipping promise 分开 */
+  /** 详情页 DOM 中的发货承诺文案；只取承诺，不取预计；JSON 缺失时兜底 */
+  promiseTextDom?: string;
   onePieceDropshippingSignals?: {
     pageOnePieceText?: boolean;
     pageOnePieceNotSupported?: boolean;

@@ -12,6 +12,8 @@ interface InjectedResult {
   priceRangeText?: string;
   soldText?: string;
   scriptText?: string;
+  /** 详情页 DOM 发货承诺；只取承诺，不取预计 */
+  promiseTextDom?: string;
   onePieceDropshippingSignals?: {
     pageOnePieceText?: boolean;
     pageOnePieceNotSupported?: boolean;
@@ -65,6 +67,19 @@ interface InjectedResult {
     const priceMatch = (document.body?.textContent ?? '').match(/¥[\d.]+\s*[~～-]\s*¥?[\d.]+[^\s]{0,12}/);
     const soldMatch = (document.body?.textContent ?? '').match(/已售[\d万+]+件[^\s]{0,6}/);
 
+    // 详情页 DOM 承诺文案兜底：只认「承诺N小时/天发货」或独立「N小时发货」标签；预计X小时不当承诺
+    let promiseTextDom: string | undefined;
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    let textNode: Node | null = walker.nextNode();
+    while (textNode) {
+      const t = (textNode.textContent ?? '').trim();
+      if (/^承诺\d+(?:小时|天)发货/.test(t) || /^\d+(?:小时|天)发货$/.test(t)) {
+        promiseTextDom = t.slice(0, 80);
+        break;
+      }
+      textNode = walker.nextNode();
+    }
+
     // 一件代发信号（与 MOQ=1 / shipping promise 分开；consumer 还要看 script 内 consign）
     const consignBlock =
       !!document.querySelector('ul.consign-header-list, .od-consign-header, [class*="consign-header"]') ||
@@ -97,6 +112,7 @@ interface InjectedResult {
       priceRangeText: priceMatch?.[0]?.slice(0, 40),
       soldText: soldMatch?.[0]?.slice(0, 20),
       scriptText: effectiveScriptText,
+      promiseTextDom,
       onePieceDropshippingSignals: { pageOnePieceText, pageOnePieceNotSupported, consignBlock, offerTags1988226, consignPlatforms },
       error: scriptText ? undefined : shippingScriptText ? '未找到 skuModel；仅 shippingServices 可用' : '未找到包含 skuModel/shippingServices 的内联脚本（页面结构可能已变更或未加载完成）',
     };

@@ -186,6 +186,7 @@ export const scanSkuProduct = async (productId: string): Promise<ScanOutcome> =>
   const consignRaw = injected.scriptText ? parseConsignFromScript(injected.scriptText) : null;
   const shipping = normalizeOnePieceShippingPromise({
     shippingServices,
+    promiseTextDom: injected.promiseTextDom,
     consignRaw,
     signals: injected.onePieceDropshippingSignals ?? {},
     scriptText: injected.scriptText ?? '',

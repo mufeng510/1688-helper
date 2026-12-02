@@ -221,3 +221,16 @@ describe('hideDeliveryTime + 晚发保障', () => {
     expect(p.promiseHours).toBe(48);
   });
 });
+
+describe('详情页 DOM 文案兜底', () => {
+  it('DOM「承诺48小时发货」可用；DOM「预计4小时发货」不当承诺', () => {
+    const byDom = normalizeOnePieceShippingPromise({ shippingServices: { fields: {} }, promiseTextDom: '承诺48小时发货·常发圆通快递', capturedAt: 1 });
+    expect(byDom.promiseRawText).toBe('承诺48小时发货·常发圆通快递');
+    expect(byDom.promiseHours).toBe(48);
+    expect(byDom.promiseSource).toBe('delivery_limit');
+
+    const estimate = normalizeOnePieceShippingPromise({ shippingServices: { fields: {} }, promiseTextDom: '预计4小时发货', capturedAt: 1 });
+    // 注入脚本本应只传承诺文案；这里模拟误传，归一化仍不把纯预计当 hours
+    expect(estimate.promiseHours).toBeNull();
+  });
+});
