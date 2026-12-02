@@ -192,6 +192,15 @@ export const scanSkuProduct = async (productId: string): Promise<ScanOutcome> =>
     capturedAt: now,
   });
   const shippingStatus = shippingStatusOf(shipping);
+  await log.info('商品 shipping 解析', {
+    productId: product.id,
+    offerId: product.offerId,
+    promiseRawText: shipping.promiseRawText ?? null,
+    promiseHours: shipping.promiseHours ?? null,
+    promiseDays: shipping.promiseDays ?? null,
+    promiseSource: shipping.promiseSource ?? 'unknown',
+    shippingStatus,
+  });
 
   const prevValid = await skuSnapshotLatestValid(product.id);
   const completeness = validateScan(skus, {
