@@ -94,7 +94,8 @@ const renderDetail = (p: ListedProduct, snap: SkuSnapshot | undefined, changes: 
     ${snap?.shipping ? `
       <div class="sku-table-wrap"><table><tbody>
         <tr><td>一件代发</td><td>${onePieceText(snap.shipping.isOnePieceDropshipping)}</td><td>1件起批</td><td>${snap.shipping.moqOne === true ? '是' : snap.shipping.moqOne === false ? '否' : '未知'}</td></tr>
-        <tr><td>承诺发货时间</td><td colspan="3">${esc(snap.shipping.promiseRawText ?? (snap.shipping.hideDeliveryTime === true ? '未展示' : '未知'))}</td></tr>
+        <tr><td>承诺发货时间</td><td colspan="3">${esc(snap.shipping.promiseRawText ?? (snap.shipping.hideDeliveryTime === true ? '未展示' : '未知'))}${snap.shipping.promiseSource === 'late_ship_protection' ? '<span class="hint">（晚发保障）</span>' : ''}</td></tr>
+        <tr><td>预计/揽收（非承诺）</td><td colspan="3">${esc(snap.shipping.deliveryEstimateRawText ?? '—')}</td></tr>
         <tr><td>结构化</td><td>hours=${snap.shipping.promiseHours ?? '—'} / days=${snap.shipping.promiseDays ?? '—'}</td><td>limitTimeDay=${snap.shipping.limitTimeDay ?? '—'} / freight=${snap.shipping.freightDeliveryLimit ?? '—'}</td><td>${esc(snap.shipping.promiseType ?? 'unknown')}</td></tr>
         <tr><td>晚发保障</td><td colspan="3">${esc(protectionSummary(snap))}</td></tr>
         <tr><td>展示状态</td><td>hideDeliveryTime=${String(snap.shipping.hideDeliveryTime ?? 'unknown')}</td><td>isShowLogistics=${String(snap.shipping.isShowLogistics ?? 'unknown')}</td><td>${esc(snap.shippingStatus ?? 'not_collected')}</td></tr>
@@ -151,14 +152,13 @@ export const renderSku = async (container: HTMLElement): Promise<void> => {
         </div>
         ${products.length === 0 ? '<p class="hint">暂无监控商品。</p>' : `
         <table>
-          <thead><tr><th>商品</th><th>状态</th><th>最近扫描</th><th>库存 SKU 数</th><th>一件代发</th><th>承诺发货时间</th><th>连续失败</th><th>通知</th><th>操作</th></tr></thead>
+          <thead><tr><th>商品</th><th>状态</th><th>最近扫描</th><th>库存 SKU 数</th><th>承诺发货时间</th><th>连续失败</th><th>通知</th><th>操作</th></tr></thead>
           <tbody>
             ${products.map((p) => `<tr data-row="${esc(p.id)}">
               <td><div class="row"><img class="img-thumb" src="${esc(p.image ?? '')}" referrerpolicy="no-referrer" onerror="this.style.visibility='hidden'" /><div><div><a class="sku-name-link" href="${esc(p.url)}" target="_blank" rel="noreferrer" title="在新标签页打开商品详情页">${esc(p.title)}</a></div><div class="hint mono">${esc(p.offerId)}</div></div></div></td>
               <td>${p.status === 'active' ? '<span class="badge badge--ok">监控中</span>' : `<span class="badge badge--warn">${p.autoPaused ? '自动暂停' : '已暂停'}</span>`}</td>
               <td>${fmtTime(p.lastScanAt)}</td>
               <td>${p.lastValidSkuCount ?? '—'}</td>
-              <td>${onePieceText(p.lastValidOnePieceDropshipping)}</td>
               <td>${esc(p.lastValidShippingPromise ?? (p.lastValidShippingStatus === 'hidden' ? '未展示' : '未知'))}${p.lastValidLateShipProtection ? `<div class="hint">${esc(p.lastValidLateShipProtection)}</div>` : ''}</td>
               <td>${p.consecutiveFailures > 0 ? `<span class="badge badge--err">${p.consecutiveFailures}</span>` : '0'}</td>
               <td class="notify-cell">${isSkuNotifyCustomized(p) ? '<span class="badge badge--warn">自定义</span>' : '<span class="badge badge--ok">全局</span>'}</td>
@@ -171,7 +171,7 @@ export const renderSku = async (container: HTMLElement): Promise<void> => {
                 </div>
               </td>
             </tr>
-            <tr class="detail-row" data-detail-row="${esc(p.id)}" hidden><td colspan="9"><div class="detail-slot"></div></td></tr>`).join('')}
+            <tr class="detail-row" data-detail-row="${esc(p.id)}" hidden><td colspan="8"><div class="detail-slot"></div></td></tr>`).join('')}
           </tbody>
         </table>`}
       </div>`;

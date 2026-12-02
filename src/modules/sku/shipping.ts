@@ -147,6 +147,9 @@ const parseLateShipProtection = (fields: Record<string, unknown>): LateShipProte
   return out;
 };
 
+const isPromiseText = (text: string | undefined): text is string =>
+  !!text && /(承诺|预计|小时|天|发货|送达|揽收|现货|预售|定制|延必赔)/.test(text);
+
 const matchHours = (text: string): number | null => {
   // 只取发货承诺小时；不把“N小时送达/收货/到货”当发货时效
   if (/送达|收货|到货/.test(text)) return null;
@@ -171,6 +174,7 @@ const promiseTypeOf = (text: string): OnePieceShippingPromise['promiseType'] => 
 
 export interface NormalizeShippingInput {
   shippingServices?: Record<string, unknown> | null;
+  deliveryEstimateRawText?: string;
   consignRaw?: unknown;
   signals?: OnePieceSignals;
   scriptText?: string;
@@ -186,19 +190,42 @@ export const normalizeOnePieceShippingPromise = (
   const dlt = isRecord(fields.deliveryLimitTimeModel) ? fields.deliveryLimitTimeModel : {};
   const freightInfo = isRecord(fields.freightInfo) ? fields.freightInfo : {};
 
-  const promiseRawText =
-    strOrUndef(fields.deliveryLimitText) ??
-    strOrUndef(dlt.limitTimeDesc) ??
-    strOrUndef(freightInfo.logisticsText) ??
-    undefined;
+  // deliveryLimitText 可能是快递文案（如「常发韵达快递」），不是发货承诺；只认承诺/预估文案
+  const candidates = [
+    strOrUndef(fields.deliveryLimitText),
+    strOrUndef(dlt.limitTimeDesc),
+    strOrUndef(freightInfo.logisticsText),
+  ].filter(isPromiseText);
+  let promiseRawText: string | undefined = candidates[0];
+  let promiseSource: OnePieceShippingPromise['promiseSource'] = promiseRawText ? 'delivery_limit' : 'unknown';
 
   const hideDeliveryTime = boolOrNull(fields.hideDeliveryTime);
+  const expectTimeDesc = strOrUndef(dlt.expectTimeDesc) ?? input.deliveryEstimateRawText;
+
+  // agreeDeliveryHours 来自保障服务，分开保存；但 hideDeliveryTime=true 且无明确承诺文案时，
+  // 用「晚发必赔/严选晚发必赔」的 agreeDeliveryHours 作为可见承诺来源，并明确标注 promiseSource。
+  const protections = parseLateShipProtection(fields);
+  const hasCourierOnlyText = !promiseRawText && (
+    strOrUndef(fields.deliveryLimitText) ?? strOrUndef(dlt.limitTimeDesc) ?? strOrUndef(freightInfo.logisticsText)
+  ) !== undefined;
+  if (!promiseRawText && (hideDeliveryTime === true || hasCourierOnlyText)) {
+    const fromProtection = protections.find((p) =>
+      p.agreeDeliveryHours !== null && p.agreeDeliveryHours !== undefined &&
+      /晚发|发货|延必赔/.test(`${p.serviceName ?? ''} ${p.serviceCode ?? ''}`),
+    );
+    if (fromProtection?.agreeDeliveryHours != null) {
+      promiseRawText = `${fromProtection.agreeDeliveryHours}小时发货（${fromProtection.serviceName ?? fromProtection.serviceCode}）`;
+      promiseSource = 'late_ship_protection';
+    }
+  }
+
   const rawHours = promiseRawText ? matchHours(promiseRawText) : null;
   const rawDays = promiseRawText ? matchDays(promiseRawText) : null;
-
-  // agreeDeliveryHours 来自保障服务，分开保存；promiseHours 只取 promise raw/明确 promise 字段
-  const protections = parseLateShipProtection(fields);
-  const promiseHours = rawHours ?? null;
+  const promiseHours =
+    rawHours ??
+    (promiseSource === 'late_ship_protection'
+      ? (protections.find((p) => /晚发|发货|延必赔/.test(`${p.serviceName ?? ''} ${p.serviceCode ?? ''}`))?.agreeDeliveryHours ?? null)
+      : null);
 
   const limitTimeDay = numOrNull(dlt.limitTimeDay);
   const freightDeliveryLimit = numOrNull(freightInfo.deliveryLimit);
@@ -229,6 +256,7 @@ export const normalizeOnePieceShippingPromise = (
     consignPlatforms,
 
     promiseRawText,
+    promiseSource,
     promiseHours,
     promiseDays,
     promiseUnit,
@@ -241,6 +269,7 @@ export const normalizeOnePieceShippingPromise = (
 
     lateShipProtection: protections,
 
+    deliveryEstimateRawText: expectTimeDesc,
     location:
       strOrUndef(fields.location) ??
       strOrUndef(freightInfo.location) ??
@@ -250,6 +279,7 @@ export const normalizeOnePieceShippingPromise = (
       ...(promiseRawText ? [{ path: 'shippingServices.fields.deliveryLimitText', raw: promiseRawText, value: promiseRawText }] : []),
       ...(dlt.limitTimeDesc ? [{ path: 'shippingServices.fields.deliveryLimitTimeModel.limitTimeDesc', raw: String(dlt.limitTimeDesc), value: dlt.limitTimeDesc }] : []),
       ...(freightInfo.logisticsText ? [{ path: 'shippingServices.fields.freightInfo.logisticsText', raw: String(freightInfo.logisticsText), value: freightInfo.logisticsText }] : []),
+      ...(expectTimeDesc ? [{ path: 'shippingServices.fields.deliveryLimitTimeModel.expectTimeDesc', raw: expectTimeDesc, value: expectTimeDesc }] : []),
       ...(limitTimeDay !== null ? [{ path: 'shippingServices.fields.deliveryLimitTimeModel.limitTimeDay', value: limitTimeDay }] : []),
       ...(freightDeliveryLimit !== null ? [{ path: 'shippingServices.fields.freightInfo.deliveryLimit', value: freightDeliveryLimit }] : []),
     ],
@@ -260,11 +290,12 @@ export const normalizeOnePieceShippingPromise = (
 
 /** shipping known：有 raw promise 且未 hide；unknown 不当 0 */
 export const isShippingPromiseKnown = (p?: OnePieceShippingPromise | null): boolean =>
-  !!p && typeof p.promiseRawText === 'string' && p.promiseRawText.trim() !== '' && p.hideDeliveryTime !== true;
+  !!p && typeof p.promiseRawText === 'string' && p.promiseRawText.trim() !== '' &&
+  (p.hideDeliveryTime !== true || p.promiseSource === 'late_ship_protection');
 
 export const shippingStatusOf = (p?: OnePieceShippingPromise | null): ShippingStatus => {
   if (!p) return 'not_collected';
-  if (p.hideDeliveryTime === true) return 'hidden';
+  if (p.hideDeliveryTime === true && p.promiseSource !== 'late_ship_protection') return 'hidden';
   if (isShippingPromiseKnown(p)) return 'known';
   return 'unknown';
 };

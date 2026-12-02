@@ -121,6 +121,7 @@ export interface OnePieceShippingPromise {
 
   // 承诺发货时间
   promiseRawText?: string;
+  promiseSource?: 'delivery_limit' | 'late_ship_protection' | 'unknown';
   promiseHours?: number | null;
   promiseDays?: number | null;
   promiseUnit?: 'hour' | 'day' | 'unknown';

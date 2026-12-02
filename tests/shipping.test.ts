@@ -167,3 +167,37 @@ describe('review fixes', () => {
     expect(arrival.promiseHours).toBeNull(); // 送达≠发货承诺
   });
 });
+
+describe('hideDeliveryTime + 晚发保障', () => {
+  it('deliveryLimitText=常发韵达快递 + hideDeliveryTime=true → 从优选晚发必赔恢复 48小时发货', () => {
+    const p = normalizeOnePieceShippingPromise({
+      shippingServices: {
+        fields: {
+          deliveryLimitText: '常发韵达快递',
+          deliveryLimitTimeModel: { limitTimeDesc: '常发韵达快递', limitTimeDay: 2, expectTimeDesc: '预计6小时发货，今天18:00前揽收', expectSendHour: 6 },
+          freightInfo: { logisticsText: '常发韵达快递', deliveryLimit: 2 },
+          hideDeliveryTime: true,
+          isShowLogistics: true,
+          buyerProtectionModel: [{ serviceCode: 'yxwfbp', serviceName: '严选晚发必赔', agreeDeliveryHours: 48, extendInfo: { delivery_days: '2' } }],
+        },
+      },
+      capturedAt: 1,
+    });
+    expect(p.promiseRawText).toContain('48小时发货');
+    expect(p.promiseSource).toBe('late_ship_protection');
+    expect(p.promiseHours).toBe(48);
+    expect(p.deliveryEstimateRawText).toBe('预计6小时发货，今天18:00前揽收');
+    expect(isShippingPromiseKnown(p)).toBe(true);
+    expect(shippingStatusOf(p)).toBe('known');
+  });
+
+  it('明确承诺文案优先于保障；常发快递文案不当承诺', () => {
+    const p = normalizeOnePieceShippingPromise({
+      shippingServices: { fields: { deliveryLimitText: '承诺48小时发货·常发圆通快递', hideDeliveryTime: false } },
+      capturedAt: 1,
+    });
+    expect(p.promiseRawText).toBe('承诺48小时发货·常发圆通快递');
+    expect(p.promiseSource).toBe('delivery_limit');
+    expect(p.promiseHours).toBe(48);
+  });
+});
