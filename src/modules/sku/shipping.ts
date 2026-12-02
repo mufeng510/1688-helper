@@ -202,10 +202,9 @@ export const normalizeOnePieceShippingPromise = (
   // agreeDeliveryHours 来自保障服务，分开保存；但 hideDeliveryTime=true 且无明确承诺文案时，
   // 用「晚发必赔/严选晚发必赔」的 agreeDeliveryHours 作为可见承诺来源，并明确标注 promiseSource。
   const protections = parseLateShipProtection(fields);
-  const hasCourierOnlyText = !promiseRawText && (
-    strOrUndef(fields.deliveryLimitText) ?? strOrUndef(dlt.limitTimeDesc) ?? strOrUndef(freightInfo.logisticsText)
-  ) !== undefined;
-  if (!promiseRawText && (hideDeliveryTime === true || hasCourierOnlyText)) {
+  // 用户口径：商品页承诺发货时间优先；读不到文案时，晚发保障的 agreeDeliveryHours 作为兜底承诺，
+  // 并明确标注 promiseSource=late_ship_protection（不把保障值伪装成 deliveryLimitText）。
+  if (!promiseRawText) {
     const fromProtection = protections.find((p) =>
       p.agreeDeliveryHours !== null && p.agreeDeliveryHours !== undefined &&
       /晚发|发货|延必赔/.test(`${p.serviceName ?? ''} ${p.serviceCode ?? ''}`),

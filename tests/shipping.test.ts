@@ -152,19 +152,40 @@ describe('review fixes', () => {
     expect(normalizeOnePieceShippingPromise({ shippingServices: { fields: { startAmount: '2' } }, capturedAt: 1 }).moqOne).toBe(false);
   });
 
-  it('M3: agreeDeliveryHours/晚发保障/送达 不污染 promiseHours/promiseDays', () => {
+  it('M3: 无承诺文案时从晚发保障兜底 48小时；送达文案不当发货承诺', () => {
     const p = normalizeOnePieceShippingPromise({
       shippingServices: { fields: { buyerProtectionModel: [{ serviceCode: 'ssbxsfh', serviceName: '晚发必赔', agreeDeliveryHours: 48, extendInfo: { delivery_days: '2' } }] } },
       capturedAt: 1,
     });
-    expect(p.promiseRawText).toBeUndefined();
-    expect(p.promiseHours).toBeNull();
-    expect(p.promiseDays).toBeNull();
+    // 用户确认：读不到 deliveryLimitText 时，用晚发保障的 agreeDeliveryHours 兜底，并标注来源
+    expect(p.promiseRawText).toContain('48小时发货（晚发必赔）');
+    expect(p.promiseSource).toBe('late_ship_protection');
+    expect(p.promiseHours).toBe(48);
     expect(p.lateShipProtection?.[0]?.agreeDeliveryHours).toBe(48);
     expect(p.lateShipProtection?.[0]?.deliveryDays).toBe('2');
+    expect(isShippingPromiseKnown(p)).toBe(true);
 
     const arrival = normalizeOnePieceShippingPromise({ shippingServices: { fields: { deliveryLimitText: '3小时送达' } }, capturedAt: 1 });
     expect(arrival.promiseHours).toBeNull(); // 送达≠发货承诺
+  });
+
+  it('真实日志场景：promiseRawText=null 但 limitTimeDay=2 + 晚发必赔 → 48小时发货', () => {
+    const p = normalizeOnePieceShippingPromise({
+      shippingServices: {
+        fields: {
+          deliveryLimitTimeModel: { limitTimeDay: 2 },
+          freightInfo: { deliveryLimit: 2 },
+          hideDeliveryTime: false,
+          buyerProtectionModel: [{ serviceCode: 'ssbxsfh', serviceName: '晚发必赔', agreeDeliveryHours: 48 }],
+        },
+      },
+      capturedAt: 1,
+    });
+    expect(p.promiseRawText).toBe('48小时发货（晚发必赔）');
+    expect(p.promiseSource).toBe('late_ship_protection');
+    expect(p.promiseHours).toBe(48);
+    expect(p.promiseDays).toBeNull(); // 已归一为 48小时，不再并列显示 2天
+    expect(shippingStatusOf(p)).toBe('known');
   });
 });
 
