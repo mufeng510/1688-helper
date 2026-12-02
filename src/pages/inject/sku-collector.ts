@@ -19,7 +19,6 @@ interface InjectedResult {
     offerTags1988226?: boolean | null;
     consignPlatforms?: string[];
   };
-  deliveryEstimateRawText?: string;
   error?: string;
 }
 
@@ -76,11 +75,6 @@ interface InjectedResult {
     const pageOnePieceText = pageText.includes('一件代发') || pageText.includes('代发下单') || pageText.includes('密文代发');
     const pageOnePieceNotSupported = pageText.includes('非一件代发') || pageText.includes('不支持一件代发');
     const offerTags1988226 = /[?&]offerTags=1988226(\b|&|$)/.test(href) || null;
-    const shippingEl = document.querySelector('#shippingServices');
-    const shippingText = shippingEl ? (shippingEl.textContent ?? '').replace(/\s+/g, ' ').trim() : '';
-    const deliveryEstimateMatch = shippingText.match(/[^，。;；]*预计[^，。;；]*(?:送达|到货|后天|明天|今天)[^，。;；]*/);
-    const deliveryEstimateRawText = deliveryEstimateMatch ? deliveryEstimateMatch[0].trim().slice(0, 120) : undefined;
-
     // ---- 内联脚本文本 ----
     // skuModel 首选；shippingServices 与 SKU 独立：仅 shipping 也返回 ok，SKU 完整性在 SW 独立判定
     let scriptText: string | undefined;
@@ -104,7 +98,6 @@ interface InjectedResult {
       soldText: soldMatch?.[0]?.slice(0, 20),
       scriptText: effectiveScriptText,
       onePieceDropshippingSignals: { pageOnePieceText, pageOnePieceNotSupported, consignBlock, offerTags1988226, consignPlatforms },
-      deliveryEstimateRawText,
       error: scriptText ? undefined : shippingScriptText ? '未找到 skuModel；仅 shippingServices 可用' : '未找到包含 skuModel/shippingServices 的内联脚本（页面结构可能已变更或未加载完成）',
     };
   } catch (err) {

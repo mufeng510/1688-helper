@@ -95,7 +95,6 @@ const renderDetail = (p: ListedProduct, snap: SkuSnapshot | undefined, changes: 
       <div class="sku-table-wrap"><table><tbody>
         <tr><td>一件代发</td><td>${onePieceText(snap.shipping.isOnePieceDropshipping)}</td><td>1件起批</td><td>${snap.shipping.moqOne === true ? '是' : snap.shipping.moqOne === false ? '否' : '未知'}</td></tr>
         <tr><td>承诺发货时间</td><td colspan="3">${esc(snap.shipping.promiseRawText ?? (snap.shipping.hideDeliveryTime === true ? '未展示' : '未知'))}${snap.shipping.promiseSource === 'late_ship_protection' ? '<span class="hint">（晚发保障）</span>' : ''}</td></tr>
-        <tr><td>预计/揽收（非承诺）</td><td colspan="3">${esc(snap.shipping.deliveryEstimateRawText ?? '—')}</td></tr>
         <tr><td>结构化</td><td>hours=${snap.shipping.promiseHours ?? '—'} / days=${snap.shipping.promiseDays ?? '—'}</td><td>limitTimeDay=${snap.shipping.limitTimeDay ?? '—'} / freight=${snap.shipping.freightDeliveryLimit ?? '—'}</td><td>${esc(snap.shipping.promiseType ?? 'unknown')}</td></tr>
         <tr><td>晚发保障</td><td colspan="3">${esc(protectionSummary(snap))}</td></tr>
         <tr><td>展示状态</td><td>hideDeliveryTime=${String(snap.shipping.hideDeliveryTime ?? 'unknown')}</td><td>isShowLogistics=${String(snap.shipping.isShowLogistics ?? 'unknown')}</td><td>${esc(snap.shippingStatus ?? 'not_collected')}</td></tr>

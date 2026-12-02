@@ -174,7 +174,6 @@ const promiseTypeOf = (text: string): OnePieceShippingPromise['promiseType'] => 
 
 export interface NormalizeShippingInput {
   shippingServices?: Record<string, unknown> | null;
-  deliveryEstimateRawText?: string;
   consignRaw?: unknown;
   signals?: OnePieceSignals;
   scriptText?: string;
@@ -200,8 +199,6 @@ export const normalizeOnePieceShippingPromise = (
   let promiseSource: OnePieceShippingPromise['promiseSource'] = promiseRawText ? 'delivery_limit' : 'unknown';
 
   const hideDeliveryTime = boolOrNull(fields.hideDeliveryTime);
-  const expectTimeDesc = strOrUndef(dlt.expectTimeDesc) ?? input.deliveryEstimateRawText;
-
   // agreeDeliveryHours 来自保障服务，分开保存；但 hideDeliveryTime=true 且无明确承诺文案时，
   // 用「晚发必赔/严选晚发必赔」的 agreeDeliveryHours 作为可见承诺来源，并明确标注 promiseSource。
   const protections = parseLateShipProtection(fields);
@@ -269,7 +266,6 @@ export const normalizeOnePieceShippingPromise = (
 
     lateShipProtection: protections,
 
-    deliveryEstimateRawText: expectTimeDesc,
     location:
       strOrUndef(fields.location) ??
       strOrUndef(freightInfo.location) ??
@@ -279,7 +275,6 @@ export const normalizeOnePieceShippingPromise = (
       ...(promiseRawText ? [{ path: 'shippingServices.fields.deliveryLimitText', raw: promiseRawText, value: promiseRawText }] : []),
       ...(dlt.limitTimeDesc ? [{ path: 'shippingServices.fields.deliveryLimitTimeModel.limitTimeDesc', raw: String(dlt.limitTimeDesc), value: dlt.limitTimeDesc }] : []),
       ...(freightInfo.logisticsText ? [{ path: 'shippingServices.fields.freightInfo.logisticsText', raw: String(freightInfo.logisticsText), value: freightInfo.logisticsText }] : []),
-      ...(expectTimeDesc ? [{ path: 'shippingServices.fields.deliveryLimitTimeModel.expectTimeDesc', raw: expectTimeDesc, value: expectTimeDesc }] : []),
       ...(limitTimeDay !== null ? [{ path: 'shippingServices.fields.deliveryLimitTimeModel.limitTimeDay', value: limitTimeDay }] : []),
       ...(freightDeliveryLimit !== null ? [{ path: 'shippingServices.fields.freightInfo.deliveryLimit', value: freightDeliveryLimit }] : []),
     ],

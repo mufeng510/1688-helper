@@ -135,8 +135,6 @@ export interface OnePieceShippingPromise {
   // 保障服务（与 promiseHours/promiseDays 分开）
   lateShipProtection?: LateShipProtection[];
 
-  // 地址相关预估；不是承诺发货时间
-  deliveryEstimateRawText?: string;
   location?: string;
 
   // 证据
@@ -224,8 +222,6 @@ export interface InjectedSkuScanResult {
     offerTags1988226?: boolean | null;
     consignPlatforms?: string[];
   };
-  /** 预估送达 raw；不是承诺发货时间；当前不用于 shipping diff */
-  deliveryEstimateRawText?: string;
   model?: {
     props: Array<{ fid?: number; prop: string; values: Array<{ name: string; imageUrl?: string }> }>;
     skuMap: Record<string, InjectedSkuMapEntry>;

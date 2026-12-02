@@ -186,7 +186,6 @@ describe('hideDeliveryTime + 晚发保障', () => {
     expect(p.promiseRawText).toContain('48小时发货');
     expect(p.promiseSource).toBe('late_ship_protection');
     expect(p.promiseHours).toBe(48);
-    expect(p.deliveryEstimateRawText).toBe('预计6小时发货，今天18:00前揽收');
     expect(isShippingPromiseKnown(p)).toBe(true);
     expect(shippingStatusOf(p)).toBe('known');
   });
