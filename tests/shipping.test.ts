@@ -234,3 +234,19 @@ describe('详情页 DOM 文案兜底', () => {
     expect(estimate.promiseHours).toBeNull();
   });
 });
+
+describe('预计送达不当承诺', () => {
+  it('deliveryLimitText/limitTimeDesc/logisticsText 里的「12月5日(周六)送达」不当 promiseRawText', () => {
+    for (const field of ['deliveryLimitText', 'limitTimeDesc', 'logisticsText']) {
+      const fields: Record<string, unknown> = field === 'limitTimeDesc'
+        ? { deliveryLimitTimeModel: { limitTimeDesc: '12月5日(周六)送达' } }
+        : field === 'logisticsText'
+          ? { freightInfo: { logisticsText: '12月5日(周六)送达' } }
+          : { deliveryLimitText: '12月5日(周六)送达' };
+      const p = normalizeOnePieceShippingPromise({ shippingServices: { fields }, capturedAt: 1 });
+      expect(p.promiseRawText).not.toBe('12月5日(周六)送达');
+      expect(p.promiseHours).toBeNull();
+      expect(p.promiseDays).toBeNull();
+    }
+  });
+});

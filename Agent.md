@@ -138,7 +138,7 @@ npm run build:content  # 仅重打 content script（改 import-1688.ts 时够用
 
 ## 9. 测试记录
 
-- 单测：`npm test` → **187/187** 通过（铺货下载 17：`download-images.test.ts` 14 例覆盖高清后缀剥离/合法名保留/协议相对与相对路径、详情脚本懒加载属性解析、ZIP 条目命名与保序、3MiB 边界与压缩策略、URL 清洗与丢弃计数；`zip.test.ts` 3 例覆盖 CRC32 标准向量、ZIP 中央目录/本地头/中文名解析、空清单）；模块 E 32：`collect-pure.test.ts` 28 例覆盖严格 <4、未知排后、四级排序、地区层级、相似度解析；`collect-db.test.ts` 4 例覆盖 v1→v2 迁移旧数据不丢、batch/item 级联删除、图片结果原子替换、备份导出）。
+- 单测：`npm test` → **188/188** 通过（铺货下载 17：`download-images.test.ts` 14 例覆盖高清后缀剥离/合法名保留/协议相对与相对路径、详情脚本懒加载属性解析、ZIP 条目命名与保序、3MiB 边界与压缩策略、URL 清洗与丢弃计数；`zip.test.ts` 3 例覆盖 CRC32 标准向量、ZIP 中央目录/本地头/中文名解析、空清单）；模块 E 32：`collect-pure.test.ts` 28 例覆盖严格 <4、未知排后、四级排序、地区层级、相似度解析；`collect-db.test.ts` 4 例覆盖 v1→v2 迁移旧数据不丢、batch/item 级联删除、图片结果原子替换、备份导出）。
 - 真实实采：见 §5 及 `docs/1688_PAGES.md` §6（首次建基准 → 二次对比 `changes: 0`）。
 - 模块 D e2e（2026-11-15）：ingest 200（context，104 KB 真实页面数据）→ preview 字段齐全；execute 200（API 构建 product id=4；扩展 UI 用户点按 product id=5/6，12 图本地 `/api/media/N/raw`，sha256 去重）；502 图片 404 整体回滚（product 计数不变）；400 白名单 / 422 offer_id pattern / 401 撤销 Token / 媒体无 Token 401 均复测；https 商品页 → http 回环工作台导入成功。详见 `docs/IMPORT_1688.md` 与 `docs/TEST_REPORT.md` §6。
 - 通知 e2e：Webhook（本地接收端收到 POST，payload 正确；修复 credentials 后无 Cookie）；桌面（notificationLog: claim.found/desktop/sent）。

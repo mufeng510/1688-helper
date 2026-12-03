@@ -148,7 +148,7 @@ const parseLateShipProtection = (fields: Record<string, unknown>): LateShipProte
 };
 
 const isPromiseText = (text: string | undefined): text is string =>
-  !!text && /(承诺|预计|小时|天|发货|送达|揽收|现货|预售|定制|延必赔)/.test(text);
+  !!text && !/(送达|收货|到货)/.test(text) && /(承诺|预计|小时|天|发货|揽收|现货|预售|定制|延必赔)/.test(text);
 
 const matchHours = (text: string): number | null => {
   // 只取发货承诺小时；不把“N小时送达/收货/到货”当发货时效
