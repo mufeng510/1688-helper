@@ -1,5 +1,6 @@
 // Popup：识别当前 1688 商品详情页，展示基本信息，一键加入监控。
 import { parseOfferUrl, addSkuProduct } from '@/modules/sku/products';
+import { normalizeProductImageUrl } from '@/modules/sku/productImage';
 
 const main = document.getElementById('main')!;
 const openAdmin = document.getElementById('openAdmin')!;
@@ -9,10 +10,37 @@ openAdmin.addEventListener('click', () => {
   window.close();
 });
 
+// 注入 MAIN world 读取页面 window.context（隔离世界读不到页面 JS 变量）；
+// 自包含，禁止 import。og:image 在详情页常缺失，主图以 context 为准。
 const reader = (): { title: string; image?: string } => {
-  const ogImage = document.querySelector('meta[property="og:image"]')?.getAttribute('content') ?? undefined;
+  const pick = (obj: unknown, path: string[]): unknown => {
+    let cur: unknown = obj;
+    for (const key of path) {
+      if (!cur || typeof cur !== 'object') return undefined;
+      cur = (cur as Record<string, unknown>)[key];
+    }
+    return cur;
+  };
+  const firstImage = (v: unknown): string | undefined => {
+    if (!Array.isArray(v)) return undefined;
+    for (const item of v) {
+      if (!item || typeof item !== 'object') continue;
+      const o = item as Record<string, unknown>;
+      const url = o.fullPathImageURI ?? o.imageURI;
+      if (typeof url === 'string' && url.trim()) return url;
+    }
+    return undefined;
+  };
+  const ctx = (window as unknown as { context?: Record<string, unknown> }).context;
+  const root = pick(ctx, ['result', 'data', 'Root', 'fields', 'dataJson']);
+  const offerDetail = pick(ctx, ['result', 'global', 'globalData', 'model', 'offerDetail']);
+  const image = firstImage(pick(root, ['images']))
+    ?? firstImage(pick(offerDetail, ['mainImageList']))
+    ?? firstImage(pick(offerDetail, ['imageList']))
+    ?? document.querySelector('meta[property="og:image"]')?.getAttribute('content')
+    ?? undefined;
   const title = (document.title || '').replace(/\s*-\s*阿里巴巴\s*$/, '').trim();
-  return { title, image: ogImage };
+  return { title, image };
 };
 
 const render = (html: string) => { main.innerHTML = html; };
@@ -105,15 +133,16 @@ const init = async () => {
   render(`<div class="card"><div class="hint">正在读取商品信息…</div></div>`);
   let info: { title: string; image?: string } = { title: parsed.offerId };
   try {
-    const results = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: reader });
+    const results = await chrome.scripting.executeScript({ target: { tabId: tab.id }, world: 'MAIN', func: reader });
     const r = results[0]?.result;
     if (r) info = { title: r.title || parsed.offerId, image: r.image };
   } catch {
     /* 注入失败时仅用 offerId */
   }
+  const thumb = normalizeProductImageUrl(info.image);
   render(`
     <div class="card">
-      ${info.image ? `<img class="card__img" src="${esc(info.image)}" alt="" referrerpolicy="no-referrer" />` : ''}
+      ${thumb ? `<img class="card__img" src="${esc(thumb)}" alt="" referrerpolicy="no-referrer" />` : ''}
       <div class="card__title">${esc(info.title)}</div>
       <div class="card__meta">商品 ID：${esc(parsed.offerId)}</div>
       <button id="addBtn" class="btn">添加商品监控</button>
@@ -121,6 +150,10 @@ const init = async () => {
       <button id="downloadBtn" class="btn btn--ghost">下载铺货资料</button>
       <div id="status"></div>
     </div>`);
+  // 用事件监听代替内联 onerror（MV3 扩展页 CSP 禁止内联事件处理器）
+  document.querySelector<HTMLImageElement>('.card__img')?.addEventListener('error', (e) => {
+    (e.currentTarget as HTMLImageElement).style.display = 'none';
+  });
   const downloadBtn = document.getElementById('downloadBtn') as HTMLButtonElement;
   const addBtn = document.getElementById('addBtn') as HTMLButtonElement;
   const importBtn = document.getElementById('importBtn') as HTMLButtonElement;

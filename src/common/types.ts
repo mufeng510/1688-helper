@@ -210,6 +210,8 @@ export interface InjectedSkuScanResult {
   url?: string;
   title?: string;
   image?: string;
+  /** 含主图 URL 的内联脚本文本（解析在 SW 侧，见 productImage.ts） */
+  imageScriptText?: string;
   priceRangeText?: string;
   soldText?: string;
   /** 内联 skuModel 所在脚本文本（优先数据源；同一脚本含 shippingServices/consign） */

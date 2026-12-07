@@ -2,6 +2,7 @@
 import { skuProductsGetByOfferId, skuProductsList, skuProductsPut, skuSnapshotLatestValid } from '@/common/db';
 import { newId } from '@/common/id';
 import { enqueue } from '@/common/tasks';
+import { normalizeProductImageUrl } from './productImage';
 
 export interface OfferInfo {
   offerId: string;
@@ -33,7 +34,7 @@ export const addSkuProduct = async (info: OfferInfo): Promise<{ product: NonNull
     offerId: info.offerId,
     url: info.url,
     title: info.title || info.offerId,
-    image: info.image,
+    image: normalizeProductImageUrl(info.image),
     company: info.company,
     status: 'active' as const,
     autoPaused: false,

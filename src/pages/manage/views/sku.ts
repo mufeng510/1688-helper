@@ -7,6 +7,7 @@ import {
 import { listSkuProducts } from '@/modules/sku/products';
 import { pauseSkuProduct, resumeSkuProduct, deleteSkuProduct, enqueueSkuScan, setSkuNotifyOverride, setProductMonitoringScope } from '@/modules/sku/actions';
 import { CHANGE_TYPE_LABEL } from '@/modules/sku/compare';
+import { normalizeProductImageUrl } from '@/modules/sku/productImage';
 import { getSettings } from '@/common/settings';
 import { effectiveSkuNotify, isSkuNotifyCustomized } from '@/modules/sku/notifyRules';
 import { esc, fmtTime, sendMessage, toast, confirmDanger } from './helpers';
@@ -79,6 +80,28 @@ interface ListedProduct extends SkuProduct {
   lastValidOnePieceDropshipping: boolean | null;
   lastValidLateShipProtection: string | null;
 }
+
+// 缩略图：仅对合法 https 图片 URL 渲染 <img>；无图或失效时用占位，不显示碎图。
+// 用 addEventListener 绑定 error（MV3 扩展页 CSP 禁止内联 onerror）。
+const renderThumb = (p: SkuProduct): string => {
+  const src = normalizeProductImageUrl(p.image);
+  return src
+    ? `<img class="img-thumb" src="${esc(src)}" referrerpolicy="no-referrer" alt="" loading="lazy" data-thumb="1" />`
+    : `<span class="img-thumb img-thumb--empty" aria-hidden="true">📷</span>`;
+};
+// 绑定缩略图加载失败 → 换占位（render 后调用）
+const bindThumbFallback = (root: ParentNode): void => {
+  root.querySelectorAll<HTMLImageElement>('img[data-thumb]').forEach((img) => {
+    img.addEventListener('error', () => {
+      const empty = document.createElement('span');
+      empty.className = 'img-thumb img-thumb--empty';
+      empty.setAttribute('aria-hidden', 'true');
+      empty.textContent = '📷';
+      img.replaceWith(empty);
+    }, { once: true });
+  });
+};
+
 
 const onePieceText = (v: boolean | null): string => v === true ? '一件代发' : v === false ? '非一件代发' : '未知';
 const protectionSummary = (snap: SkuSnapshot | undefined): string => {
@@ -154,7 +177,7 @@ export const renderSku = async (container: HTMLElement): Promise<void> => {
           <thead><tr><th>商品</th><th>状态</th><th>最近扫描</th><th>库存 SKU 数</th><th>承诺发货时间</th><th>连续失败</th><th>通知</th><th>操作</th></tr></thead>
           <tbody>
             ${products.map((p) => `<tr data-row="${esc(p.id)}">
-              <td><div class="row"><img class="img-thumb" src="${esc(p.image ?? '')}" referrerpolicy="no-referrer" onerror="this.style.visibility='hidden'" /><div><div><a class="sku-name-link" href="${esc(p.url)}" target="_blank" rel="noreferrer" title="在新标签页打开商品详情页">${esc(p.title)}</a></div><div class="hint mono">${esc(p.offerId)}</div></div></div></td>
+              <td><div class="row">${renderThumb(p)}<div><div><a class="sku-name-link" href="${esc(p.url)}" target="_blank" rel="noreferrer" title="在新标签页打开商品详情页">${esc(p.title)}</a></div><div class="hint mono">${esc(p.offerId)}</div></div></div></td>
               <td>${p.status === 'active' ? '<span class="badge badge--ok">监控中</span>' : `<span class="badge badge--warn">${p.autoPaused ? '自动暂停' : '已暂停'}</span>`}</td>
               <td>${fmtTime(p.lastScanAt)}</td>
               <td>${p.lastValidSkuCount ?? '—'}</td>
@@ -175,6 +198,7 @@ export const renderSku = async (container: HTMLElement): Promise<void> => {
         </table>`}
       </div>`;
 
+    bindThumbFallback(container);
     container.querySelector('#refreshBtn')?.addEventListener('click', () => { void render(); });
     container.querySelector('#scanAllBtn')?.addEventListener('click', async () => {
       const active = products.filter((p) => p.status === 'active');

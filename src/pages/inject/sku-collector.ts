@@ -9,6 +9,8 @@ interface InjectedResult {
   url?: string;
   title?: string;
   image?: string;
+  /** 含主图 URL 的内联脚本文本（可能与 scriptText 相同；SW 侧解析，避免采集器重复解析逻辑） */
+  imageScriptText?: string;
   priceRangeText?: string;
   soldText?: string;
   scriptText?: string;
@@ -64,6 +66,12 @@ interface InjectedResult {
     const pageText = document.body?.innerText ?? document.body?.textContent ?? '';
     const cleanTitle = title.replace(/\s*-\s*阿里巴巴\s*$/, '').trim();
     const ogImage = document.querySelector('meta[property="og:image"]')?.getAttribute('content') ?? undefined;
+    // og:image 在 1688 详情页常缺失；DOM 主图只作兜底（隔离世界可读 DOM，不读 window.context）
+    let domImage: string | undefined;
+    for (const img of Array.from(document.querySelectorAll<HTMLImageElement>('img[class*="mainImg"], img[class*="mainImage"], img[class*="mainPic"]'))) {
+      const src = img.getAttribute('src') || img.getAttribute('data-src') || img.getAttribute('data-lazy-src');
+      if (src) { domImage = src; break; }
+    }
     const priceMatch = (document.body?.textContent ?? '').match(/¥[\d.]+\s*[~～-]\s*¥?[\d.]+[^\s]{0,12}/);
     const soldMatch = (document.body?.textContent ?? '').match(/已售[\d万+]+件[^\s]{0,6}/);
 
@@ -94,21 +102,26 @@ interface InjectedResult {
     // skuModel 首选；shippingServices 与 SKU 独立：仅 shipping 也返回 ok，SKU 完整性在 SW 独立判定
     let scriptText: string | undefined;
     let shippingScriptText: string | undefined;
+    let imageScriptText: string | undefined;
     const scripts = Array.from(document.scripts);
     for (const s of scripts) {
       const text = s.textContent || '';
       if (!scriptText && text.includes('"skuModel"')) scriptText = text;
       if (!shippingScriptText && text.includes('"shippingServices"')) shippingScriptText = text;
-      if (scriptText && shippingScriptText) break;
+      if (!imageScriptText && (text.includes('fullPathImageURI') || text.includes('"imageURI"'))) imageScriptText = text;
+      if (scriptText && shippingScriptText && imageScriptText) break;
     }
     const effectiveScriptText = scriptText ?? shippingScriptText;
+    // 同一脚本通常既含 skuModel 又含 images；避免重复搬运大文本
+    if (imageScriptText && imageScriptText === effectiveScriptText) imageScriptText = undefined;
 
     return {
       ok: Boolean(scriptText || shippingScriptText),
       offerId: offerMatch?.[1],
       url: href,
       title: cleanTitle,
-      image: ogImage,
+      image: ogImage ?? domImage,
+      imageScriptText,
       priceRangeText: priceMatch?.[0]?.slice(0, 40),
       soldText: soldMatch?.[0]?.slice(0, 20),
       scriptText: effectiveScriptText,
