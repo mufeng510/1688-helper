@@ -98,24 +98,62 @@ export interface TabRunOk<T> {
 
 export type TabRunResult<T> = TabRunOk<T> | { ok: false; error: TabRunFailure; tabId?: number };
 
+/** 轮询 chrome.tabs.get 的间隔：complete 事件可能丢失，也可能在监听器注册前就已发出 */
+const COMPLETE_POLL_MS = 2_000;
+
 const waitForCompleteInner = (tabId: number, timeoutMs: number): Promise<boolean> =>
   new Promise((resolve) => {
-    const timer = setTimeout(() => {
+    let settled = false;
+    const finish = (ok: boolean) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      clearInterval(poll);
       chrome.tabs.onUpdated.removeListener(listener);
-      resolve(false);
-    }, timeoutMs);
+      resolve(ok);
+    };
+    const check = () => {
+      chrome.tabs
+        .get(tabId)
+        .then((t) => {
+          if (t?.status === 'complete') finish(true);
+        })
+        .catch(() => finish(false)); // 标签已被关闭
+    };
+    const timer = setTimeout(() => finish(false), timeoutMs);
     const listener = (updatedTabId: number, changeInfo: chrome.tabs.OnUpdatedInfo) => {
-      if (updatedTabId === tabId && changeInfo.status === 'complete') {
-        clearTimeout(timer);
-        chrome.tabs.onUpdated.removeListener(listener);
-        resolve(true);
-      }
+      if (updatedTabId === tabId && changeInfo.status === 'complete') finish(true);
     };
     chrome.tabs.onUpdated.addListener(listener);
+    const poll = setInterval(check, COMPLETE_POLL_MS);
+    check();
   });
 
 /** 等待标签 complete（供后台 SW 中其他流程复用）；超时返回 false */
 export const waitForComplete = waitForCompleteInner;
+
+/** 加载超时兜底探测：文档至少 interactive（DOM 已可注入）时仍可采集。
+ *  1688 详情页偶有子资源久挂导致 load 事件迟迟不发；SKU/商品数据在内联脚本里，DOM 就绪即可读。 */
+const documentReadyEnough = async (tabId: number): Promise<boolean> => {
+  try {
+    const tab = await chrome.tabs.get(tabId);
+    if (tab?.status === 'complete') return true;
+    const results = await chrome.scripting.executeScript({ target: { tabId }, func: () => document.readyState });
+    const state = results?.[0]?.result;
+    return state === 'interactive' || state === 'complete';
+  } catch {
+    return false;
+  }
+};
+
+/** 关闭标签页（失败忽略：可能已被用户关闭） */
+const closeTab = async (tabId: number): Promise<void> => {
+  try {
+    await chrome.tabs.remove(tabId);
+  } catch {
+    // ignore
+  }
+};
 
 export interface InjectIntoTabRequest {
   injectFile: string;
@@ -197,9 +235,15 @@ export const runInBackgroundTab = async <T>(req: TabRunRequest): Promise<TabRunR
   }
   const tabId = tab.id!;
   try {
-    const loaded = await waitForComplete(tabId, timeoutMs);
+    let loaded = await waitForComplete(tabId, timeoutMs);
     if (!loaded) {
-      await log.warn('后台标签加载超时', { url: req.url, tabId });
+      // 兜底：complete 事件可能丢失/被久挂子资源拖延；文档已可注入则继续
+      loaded = await documentReadyEnough(tabId);
+      if (loaded) await log.warn('后台标签未在超时内 complete，但文档已可注入，继续采集', { url: req.url, tabId, timeoutMs });
+    }
+    if (!loaded) {
+      await log.warn('后台标签加载超时', { url: req.url, tabId, timeoutMs });
+      await closeTab(tabId);
       return { ok: false, error: { kind: 'load_timeout' }, tabId };
     }
     // SPA 的 iframe（订单列表）在 complete 之后由页面 JS 懒创建，等待后再注入
@@ -208,31 +252,25 @@ export const runInBackgroundTab = async <T>(req: TabRunRequest): Promise<TabRunR
     }
     const fresh = await chrome.tabs.get(tabId);
     if (fresh.discarded || fresh.frozen) {
+      await closeTab(tabId);
       return { ok: false, error: { kind: 'frozen' }, tabId };
     }
     const injected = await injectIntoTab<T>(tabId, { injectFile: req.injectFile, allFrames: req.allFrames, tag: req.injectFile, world: req.injectWorld });
     if (!injected.ok) {
+      await closeTab(tabId);
       return { ok: false, error: { kind: 'inject_failed', message: injected.message }, tabId };
     }
     const first = injected.value;
     const keep = req.keepTabOnOutcome ? req.keepTabOnOutcome(first) : false;
     if (!keep) {
-      try {
-        await chrome.tabs.remove(tabId);
-      } catch {
-        // 标签可能已被用户关闭
-      }
+      await closeTab(tabId);
       return { ok: true, value: first as T, tabId, tabKept: false };
     }
     return { ok: true, value: first as T, tabId, tabKept: true };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     await log.error('后台标签采集失败', { url: req.url, tabId, message });
-    try {
-      await chrome.tabs.remove(tabId);
-    } catch {
-      // ignore
-    }
+    await closeTab(tabId);
     return { ok: false, error: { kind: 'inject_failed', message }, tabId };
   }
 };

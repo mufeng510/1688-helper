@@ -21,11 +21,14 @@ import { getSettings } from '@/common/settings';
 import { effectiveSkuNotify, filterNotifiableChanges } from './notifyRules';
 import { summarizeChanges } from './summary';
 import { compareOnePieceShippingPromise, normalizeOnePieceShippingPromise, parseConsignFromScript, parseShippingServicesFromScript, shippingStatusOf } from './shipping';
+import { extractMainImageFromScript, pickProductImage } from './productImage';
 
 const log = logger('sku.monitor');
 export const MAX_CONSECUTIVE_FAILURES = 3;
 
 const INJECT_FILE = 'pages/inject/sku-collector.js';
+/** 1688 详情页重（广告/统计脚本多），后台标签实测 load 10–25s；45s 太紧，给足余量 */
+export const SKU_SCAN_TIMEOUT_MS = 90_000;
 
 const shippingKeyPart = (s: SkuChange['shippingBefore'] | SkuChange['shippingAfter']): string =>
   JSON.stringify(s ? {
@@ -106,7 +109,7 @@ export const scanSkuProduct = async (productId: string): Promise<ScanOutcome> =>
     return { productId, valid: false, changes: [], error: `商品已暂停监控（${product.pauseReason ?? '用户暂停'}）` };
   }
 
-  const tabResult = await runInBackgroundTab<InjectedSkuScanResult>({ url: product.url, injectFile: INJECT_FILE });
+  const tabResult = await runInBackgroundTab<InjectedSkuScanResult>({ url: product.url, injectFile: INJECT_FILE, timeoutMs: SKU_SCAN_TIMEOUT_MS });
   const now = Date.now();
 
   const fail = async (reason: string, risk?: ScanOutcome['risk']): Promise<ScanOutcome> => {
@@ -255,7 +258,8 @@ export const scanSkuProduct = async (productId: string): Promise<ScanOutcome> =>
     lastScanAt: now,
     lastSuccessAt: now,
     title: injected.title || fresh.title,
-    image: injected.image ?? fresh.image,
+    // 每次有效扫描回填/修正缩略图：og:image → 内联 JSON 主图 → DOM；无合法图则保留旧值
+    image: pickProductImage([injected.image, extractMainImageFromScript(injected.imageScriptText ?? injected.scriptText)]) ?? fresh.image,
     updatedAt: now,
   };
 

@@ -69,3 +69,32 @@ describe('runInBackgroundTab 启动期窗口竞态', () => {
     expect(failed?.detail).toContain(REQ.url);
   });
 });
+
+describe('runInBackgroundTab 失败时回收标签', () => {
+  it('加载超时：返回 load_timeout 并关闭标签（不再遗留后台标签）', async () => {
+    const r = await runInBackgroundTab({ ...REQ, timeoutMs: 20 });
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.error.kind).toBe('load_timeout');
+    expect(chrome.tabs.remove).toHaveBeenCalledWith(1);
+  });
+
+  it('加载超时但文档已 interactive：继续注入采集，不判失败', async () => {
+    vi.mocked(chrome.scripting.executeScript)
+      .mockImplementationOnce(async () => [{ result: 'interactive' }] as never)
+      .mockImplementationOnce(async () => [{ result: { ok: true } }] as never);
+    const r = await runInBackgroundTab({ ...REQ, timeoutMs: 20 });
+    expect(r.ok).toBe(true);
+    if (r.ok) expect(r.value).toEqual({ ok: true });
+  });
+
+  it('注入失败：返回 inject_failed 并关闭标签', async () => {
+    const p = runInBackgroundTab(REQ);
+    await vi.waitFor(() => expect(chrome.tabs.onUpdated.addListener).toHaveBeenCalled());
+    fireComplete();
+    vi.mocked(chrome.scripting.executeScript).mockRejectedValueOnce(new Error('Cannot access contents of the page'));
+    const r = await p;
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.error.kind).toBe('inject_failed');
+    expect(chrome.tabs.remove).toHaveBeenCalledWith(1);
+  });
+});
